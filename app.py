@@ -41,19 +41,36 @@ def guardar_status(texto: str) -> None:
     DATA.write_text(texto, encoding="utf-8")
 
 
-def password_configurada() -> str:
+def password_configurada() -> tuple[str, str]:
+    """Devuelve (contraseña, diagnóstico). Acepta ADMIN_PASSWORD en cualquier
+    mayúscula/minúscula, también dentro de una sección [..]. El diagnóstico
+    solo muestra NOMBRES de claves, nunca valores."""
     try:
-        return str(st.secrets.get("ADMIN_PASSWORD", ""))
-    except Exception:
+        sec = st.secrets.to_dict()
+    except Exception as e:  # TOML inválido o sin secrets
+        return "", f"Los secrets no se pudieron leer ({type(e).__name__}). Formato esperado: ADMIN_PASSWORD = \"tu-contraseña\" (con comillas)."
+    def buscar(d: dict) -> str:
+        for k, v in d.items():
+            if isinstance(v, dict):
+                r = buscar(v)
+                if r:
+                    return r
+            elif k.strip().lower() == "admin_password" and str(v).strip():
+                return str(v).strip()
         return ""
+    clave = buscar(sec)
+    if clave:
+        return clave, ""
+    nombres = ", ".join(sec.keys()) or "ninguna"
+    return "", f"Falta ADMIN_PASSWORD en los secrets. Claves encontradas: {nombres}."
 
 
 def panel_carga() -> None:
     """Barra lateral: subir un status.md nuevo (protegido con contraseña)."""
     with st.sidebar.expander("⤒ Cargar status.md", expanded=not DATA.exists()):
-        clave = password_configurada()
+        clave, diag = password_configurada()
         if not clave:
-            st.warning("Falta ADMIN_PASSWORD en los secrets de la app.")
+            st.warning(diag)
             return
         pwd = st.text_input("Contraseña", type="password", key="pwd")
         archivo = st.file_uploader("status.md del portafolio", type=["md"], key="up")
