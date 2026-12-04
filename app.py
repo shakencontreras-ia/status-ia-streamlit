@@ -12,6 +12,7 @@ import hmac
 import re
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -164,6 +165,45 @@ def md_inline(s: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
 
 
+# ---------- roadmap ----------
+_FECHA = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _f(s) -> pd.Timestamp | None:
+    m = _FECHA.search(str(s or ""))
+    return pd.Timestamp(m.group()) if m else None
+
+
+def roadmap_df(detalle: dict) -> tuple[pd.DataFrame, list[dict]]:
+    """Barras de Desarrollo (Inicio→Fin) y QA (Pruebas). Igual que el portafolio:
+    si falta una de las dos fechas se estima ±3 meses y se marca como estimada."""
+    barras, sin_fechas = [], []
+    for dev, d in detalle.items():
+        t = d["tabla"]
+        if t.empty:
+            continue
+        for _, r in t.iterrows():
+            ini, fin, est = _f(r.get("Inicio")), _f(r.get("Fin")), False
+            if ini is not None and fin is None:
+                fin, est = ini + pd.DateOffset(months=3), True
+            elif fin is not None and ini is None:
+                ini, est = fin - pd.DateOffset(months=3), True
+            base = {"Desarrollador": dev, "Producto": r["Producto"], "Estado": r["Estado"],
+                    "Avance": pct(r["Avance"])}
+            if ini is not None:
+                barras.append({**base, "Fase": "Desarrollo", "Inicio": ini, "Fin": max(fin, ini),
+                               "Fechas": f"{ini:%Y-%m-%d} → {fin:%Y-%m-%d}" + (" (estimado)" if est else ""),
+                               "Estimado": est})
+            pr = _FECHA.findall(str(r.get("Pruebas", "")))
+            if pr:
+                qi, qf = pd.Timestamp(pr[0]), pd.Timestamp(pr[-1])
+                barras.append({**base, "Fase": "QA / Pruebas", "Inicio": qi, "Fin": max(qf, qi),
+                               "Fechas": f"{qi:%Y-%m-%d} → {qf:%Y-%m-%d}", "Estimado": False})
+            if ini is None and not pr:
+                sin_fechas.append({**base, "Último comentario": r.get("Último comentario", "")})
+    return pd.DataFrame(barras), sin_fechas
+
+
 # ---------- UI ----------
 panel_carga()
 md = cargar_status()
@@ -197,8 +237,8 @@ k[3].metric("Avance medio", resumen_valor(S["resumen"], "Avance medio"))
 n_alert = sum(len(v) for v in S["atencion"].values())
 k[4].metric("Alertas", n_alert)
 
-tab_res, tab_det, tab_cap = st.tabs(
-    ["⚠️ Requiere atención", "📋 Detalle", "👥 Capacidad"])
+tab_res, tab_det, tab_rm, tab_cap = st.tabs(
+    ["⚠️ Requiere atención", "📋 Detalle", "🗓️ Roadmap", "👥 Capacidad"])
 
 with tab_res:
     por_estado = resumen_valor(S["resumen"], "Por estado")
@@ -248,6 +288,82 @@ with tab_det:
                     "Avance": st.column_config.ProgressColumn("Avance", min_value=0, max_value=100, format="%d%%"),
                     "Último comentario": st.column_config.TextColumn(width="large"),
                 })
+
+with tab_rm:
+    rm, sin_fechas = roadmap_df(S["detalle"])
+    if not rm.empty:
+        if f_dev:
+            rm = rm[rm["Desarrollador"].isin(f_dev)]
+        if f_est:
+            rm = rm[rm["Estado"].isin(f_est)]
+        if f_txt:
+            rm = rm[rm["Producto"].str.contains(f_txt, case=False, na=False)]
+    c1, c2 = st.columns([3, 1])
+    vista = c1.segmented_control("Vista", ["Todo", "3 meses", "6 meses", "Año"], default="Todo",
+                                 label_visibility="collapsed")
+    ver_qa = c2.toggle("Mostrar QA / Pruebas", value=True)
+    if not ver_qa and not rm.empty:
+        rm = rm[rm["Fase"] == "Desarrollo"]
+    if rm.empty:
+        st.info("No hay productos con fechas para los filtros seleccionados.")
+    else:
+        hoy = pd.Timestamp.today().normalize()
+        meses = {"3 meses": 3, "6 meses": 6, "Año": 12}.get(vista or "Todo")
+        if meses:
+            dom = [hoy - pd.DateOffset(months=1), hoy + pd.DateOffset(months=meses)]
+        else:
+            dom = [min(rm["Inicio"].min(), hoy) - pd.Timedelta(days=7),
+                   max(rm["Fin"].max(), hoy) + pd.Timedelta(days=7)]
+        dom = [d.strftime("%Y-%m-%d") for d in dom]
+        orden_est = list(ESTADO_COLOR)
+        rm = rm.copy()
+        rm["Fila"] = rm.apply(lambda r: r["Producto"] if r["Fase"] == "Desarrollo"
+                              else f"{r['Producto']} · QA", axis=1)
+        rm["Ini"] = rm["Inicio"].dt.strftime("%Y-%m-%d")
+        rm["Fn"] = rm["Fin"].dt.strftime("%Y-%m-%d")
+        meses_es = "['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']"
+        eje = alt.Axis(format="%b", labelAngle=0, grid=True, tickCount={"interval": "month", "step": 1},
+                       labelExpr=f"{meses_es}[month(datum.value)] + ' ' + timeFormat(datum.value, '%y')",
+                       orient="top")
+        base = alt.Chart().encode(
+            y=alt.Y("Fila:N", title=None, sort=None, axis=alt.Axis(labelLimit=260)))
+        barras = base.mark_bar(cornerRadius=4).encode(
+            x=alt.X("Ini:T", title=None, scale=alt.Scale(domain=dom, clamp=True), axis=eje),
+            x2="Fn:T",
+            color=alt.Color("Estado:N", scale=alt.Scale(domain=orden_est,
+                            range=[ESTADO_COLOR[k] for k in orden_est]),
+                            legend=alt.Legend(orient="top", title=None, columns=9)),
+            opacity=alt.condition("datum.Estimado", alt.value(0.45), alt.value(1)),
+            strokeDash=alt.condition("datum.Fase == 'QA / Pruebas'", alt.value([4, 2]), alt.value([0])),
+            stroke=alt.condition("datum.Fase == 'QA / Pruebas'", alt.value("#111827"), alt.value(None)),
+            tooltip=["Producto", "Desarrollador", "Fase", "Estado",
+                     alt.Tooltip("Avance:Q", format="d", title="Avance %"), "Fechas"])
+        hoy_s = hoy.strftime("%Y-%m-%d")
+        rm["Hoy"] = hoy_s
+        regla = alt.Chart().mark_rule(color="#dc2626", strokeWidth=2).encode(
+            x=alt.X("Hoy:T", scale=alt.Scale(domain=dom, clamp=True)), tooltip=alt.value(None))
+        graf = (alt.layer(barras, regla, data=rm)
+                .properties(width="container", height=alt.Step(24))
+                .facet(row=alt.Row("Desarrollador:N", sort=list(dict.fromkeys(rm["Desarrollador"])),
+                                   title=None, header=alt.Header(labelAngle=0, labelAlign="left",
+                                                                  labelAnchor="start", labelOrient="top",
+                                                                  labelFontWeight="bold", labelFontSize=13)))
+                .resolve_scale(y="independent")
+                .configure_view(stroke="#e5e7eb")
+                .configure_axis(labelFontSize=11))
+        st.altair_chart(graf, width="stretch")
+        st.caption("Barras sólidas: desarrollo · barras con borde punteado: QA / pruebas · "
+                   "semitransparentes: fin o inicio estimado (±3 meses) · línea roja: hoy.")
+    if sin_fechas:
+        sf = pd.DataFrame(sin_fechas)
+        if f_dev:
+            sf = sf[sf["Desarrollador"].isin(f_dev)]
+        if f_est:
+            sf = sf[sf["Estado"].isin(f_est)]
+        if not sf.empty:
+            with st.expander(f"Productos sin fechas ({len(sf)})"):
+                st.dataframe(sf, hide_index=True, width="stretch", column_config={
+                    "Avance": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d%%")})
 
 with tab_cap:
     cap = S["capacidad"].copy()
