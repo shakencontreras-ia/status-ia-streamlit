@@ -51,15 +51,15 @@ bot_logins: [dependabot, github-actions, renovate, "wiz-*", "copilot*", "*-bot"]
 # --- Equipo --------------------------------------------------------------------------------
 # Roster: activa el filtro "Solo equipo" y el KPI de cobertura (quién no aparece en GitHub).
 team:
-  - {name: Ana Rivas, logins: [ana-dev], role: Líder técnica}
-  - {name: Beto Mejía, logins: [beto-dev]}
-  - {name: Carla Duarte, logins: [carla-dev]}
-  - {name: Diego Funes, logins: [diego-dev]}
-  - {name: Elena Portillo, logins: [elena-dev]}
-  - {name: Fabio Rosales, logins: [], role: Sin cuenta de GitHub registrada}
+  - {name: Carlos Jimenez, logins: [carlosjimenez-arch], role: "Grafos universitarios y RAG"}
+  - {name: Javier Millan, logins: [], role: "QA, Sigmita y herramientas Gemini"}
+  - {name: Felipe Duve, logins: [], role: "Motor Bomberos, contenidos y auditoría ELANIIN"}
+  - {name: Erick Lopez, logins: [], role: "Soporte auditoría y bugfixing"}
+  - {name: Sebastian Flores, logins: [], role: "Prediagnóstico, DOC Check y Gemini Enterprise"}
+  - {name: Gerardo Kuri, logins: [], role: "Líder técnico IA"}
+  - {name: Miguel Escalante, logins: [], role: "Desarrollador IA"}
 # Nombres para logins fuera del roster (colaboradores, otras áreas).
-people:
-  octocat: Mona Octocat
+people: {}
 # --- Metas de los KPIs (opcional) ----------------------------------------------------------
 # Sobrescriben las metas por defecto. good/warning: cortes del semáforo.
 # targets:

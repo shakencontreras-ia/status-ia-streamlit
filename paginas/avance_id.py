@@ -31,6 +31,11 @@ def _contexto() -> DashboardContext:
     return sidebar_filters(settings, settings.load_dashboard_config())
 
 
+def tiene_token() -> bool:
+    """¿Hay GITHUB_TOKEN (secreto de Streamlit o variable de entorno)?"""
+    return Settings().github_token is not None
+
+
 def entregas() -> None:
     delivery.render(_contexto())
 
