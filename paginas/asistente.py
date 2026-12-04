@@ -45,8 +45,42 @@ Reglas (aplícalas en cada respuesta):
 """
 
 
+_NOMBRES_CLAVE = ("xai_api_key", "grok_api_key", "xai_key", "grok_key", "api_key")
+
+
+def _buscar_secreto(tabla: object, nombres: tuple[str, ...]) -> str | None:
+    """Busca la clave en secrets sin importar mayúsculas ni si está dentro de una sección."""
+    try:
+        items = list(tabla.items())  # type: ignore[attr-defined]
+    except Exception:  # sin secrets.toml
+        return None
+    for nombre, valor in items:
+        if isinstance(valor, str) and nombre.lower() in nombres and valor.strip():
+            return valor.strip()
+    for nombre, valor in items:
+        if hasattr(valor, "items"):
+            anidados = nombres if nombre.lower() in {"xai", "grok"} else nombres[:-1]
+            if encontrado := _buscar_secreto(valor, anidados):
+                return encontrado
+    return None
+
+
 def _settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    if settings.xai_api_key is None and (clave := _buscar_secreto(st.secrets, _NOMBRES_CLAVE)):
+        settings = Settings(xai_api_key=clave)
+    return settings
+
+
+def _diagnostico() -> str:
+    """Nombres (nunca valores) de los secretos que ve la app."""
+    try:
+        nombres = [
+            f"[{k}]" if hasattr(v, "items") else k for k, v in st.secrets.items()
+        ]
+    except Exception:
+        return "La app no tiene secrets."
+    return "Secretos que ve la app: " + (", ".join(f"`{n}`" for n in nombres) or "ninguno") + "."
 
 
 def _stream(settings: Settings, status: str, historial: list[dict[str, str]],
@@ -91,6 +125,7 @@ def render() -> None:
             "Secrets** y reinicia la app.",
             icon=":material/key:",
         )
+        st.caption(_diagnostico())
         return
     status = status_ia.cargar()
     if not status:
