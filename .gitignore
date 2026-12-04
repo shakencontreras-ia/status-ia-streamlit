@@ -1,0 +1,4 @@
+data/
+status*.md
+.streamlit/secrets.toml
+__pycache__/
