@@ -1,3 +1,5 @@
 streamlit>=1.50
 pandas
 altair
+# Páginas Entregas y Equipo: paquete del tablero de I+D (repo Reporte_Status_IA-, carpeta dashboard/)
+goes-rd-dashboard @ git+https://github.com/shakencontreras-ia/Reporte_Status_IA-.git@main#subdirectory=dashboard

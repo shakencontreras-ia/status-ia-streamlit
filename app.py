@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from paginas import roadmap, status_ia, tema
+from paginas import avance_id, roadmap, status_ia, tema
 
 st.set_page_config(
     page_title="Status IA — Equipo Producto IA",
@@ -24,5 +24,9 @@ st.navigation(
                 url_path="status-ia", default=True),
         st.Page(roadmap.render, title="Roadmap", icon=":material/view_timeline:",
                 url_path="roadmap"),
+        st.Page(avance_id.entregas, title="Entregas", icon=":material/rocket_launch:",
+                url_path="entregas"),
+        st.Page(avance_id.equipo, title="Equipo", icon=":material/groups:",
+                url_path="equipo"),
     ]
 ).run()
