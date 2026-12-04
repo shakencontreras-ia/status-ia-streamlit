@@ -1,5 +1,7 @@
 # Status IA — tablero Streamlit
 
+Mismo diseño que el tablero de I+D (avance-id-goes): tema en `.streamlit/config.toml`, estilos en `paginas/tema.py` y páginas **Status IA** y **Roadmap** en el menú lateral.
+
 Tablero del status del equipo Producto IA. El código vive en un repo **privado**; los datos (`status.md`) se cargan desde la propia app, nunca se suben a GitHub.
 
 ## Publicar en streamlit.io (una sola vez)
