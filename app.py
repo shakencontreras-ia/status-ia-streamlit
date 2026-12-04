@@ -197,8 +197,8 @@ k[3].metric("Avance medio", resumen_valor(S["resumen"], "Avance medio"))
 n_alert = sum(len(v) for v in S["atencion"].values())
 k[4].metric("Alertas", n_alert)
 
-tab_res, tab_det, tab_cap, tab_grok = st.tabs(
-    ["⚠️ Requiere atención", "📋 Detalle", "👥 Capacidad", "🤖 Para Grok"])
+tab_res, tab_det, tab_cap = st.tabs(
+    ["⚠️ Requiere atención", "📋 Detalle", "👥 Capacidad"])
 
 with tab_res:
     por_estado = resumen_valor(S["resumen"], "Por estado")
@@ -260,16 +260,3 @@ with tab_cap:
             "Avance medio": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d%%")})
     if S["capacidad_nota"]:
         st.success(S["capacidad_nota"])
-
-with tab_grok:
-    st.markdown("Grok no puede abrir esta app. Para consultarle el status, "
-                "**adjunta el archivo** en tu Project de Grok o **copia y pega** el texto.")
-    st.download_button("⤓ Descargar status.md", md, file_name="status.md", mime="text/markdown")
-    st.markdown("**Instrucciones sugeridas para el Project de Grok:**")
-    st.code("Eres el asistente de status del equipo Producto IA. Usa SOLO el status.md "
-            "adjunto o pegado; si algo no aparece ahí, di que no está en el status. "
-            "Responde en español, breve, citando la fecha 'Generado:'. Prioriza bloqueados, "
-            "fechas vencidas, vencimientos en ≤21 días, quién está sobre su cupo y quién "
-            "tiene capacidad libre.", language=None)
-    st.markdown("**status.md completo** (usa el botón de copiar arriba a la derecha):")
-    st.code(md, language="markdown")

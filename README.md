@@ -12,8 +12,5 @@ Tablero del status del equipo Producto IA. El código vive en un repo **privado*
 Portafolio → **⤓ status.md** → en la app, barra lateral **⤒ Cargar status.md** → contraseña → **Publicar**.
 Si la app se reinició o se durmió (días sin visitas), vuelve a cargarlo.
 
-## Grok
-Grok no puede abrir la app: en la pestaña **🤖 Para Grok** descarga o copia el status.md y adjúntalo/pégalo en tu Project de Grok.
-
 ## Local
 `pip install -r requirements.txt` · contraseña en `.streamlit/secrets.toml` · `streamlit run app.py`
