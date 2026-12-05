@@ -14,7 +14,7 @@ import streamlit as st
 
 import status_ia
 from paginas.status_ia import _parse
-from paginas.tema import page_header
+from paginas.tema import encabezado, page_header
 from status_ia import ESTADO_COLOR, StatusIA, pct
 
 # Estado del portafolio → destino (equivalente a los ambientes del tablero de I+D).
@@ -111,10 +111,7 @@ def render() -> None:
         return
     status = _parse(texto)
     df = _productos(status)
-    page_header(
-        "Entregas",
-        f"Datos al {status.generado} · productos del portafolio por destino",
-    )
+    encabezado("Entregas", status.generado, "productos del portafolio por destino")
     if df.empty:
         st.warning("El status.md no trae detalle de productos.")
         return

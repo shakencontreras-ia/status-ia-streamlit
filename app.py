@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from paginas import asistente, entregas, equipo, roadmap, status_ia, tema
+from paginas import entregas, equipo, roadmap, status_ia, tema
 
 st.set_page_config(
     page_title="Status IA — Equipo Producto IA",
@@ -28,7 +28,5 @@ st.navigation(
                 url_path="entregas"),
         st.Page(equipo.render, title="Equipo", icon=":material/groups:",
                 url_path="equipo"),
-        st.Page(asistente.render, title="Asistente", icon=":material/forum:",
-                url_path="asistente"),
     ]
 ).run()

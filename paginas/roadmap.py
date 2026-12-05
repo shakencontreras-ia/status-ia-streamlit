@@ -10,7 +10,7 @@ import streamlit as st
 
 import status_ia
 from status_ia import ESTADO_COLOR
-from paginas.tema import page_header
+from paginas.tema import encabezado
 from paginas.status_ia import filtrar, filtros, status_actual
 
 _VISTAS = {"3 meses": 3, "6 meses": 6, "Año": 12}
@@ -93,14 +93,13 @@ def _grafico(rm: pd.DataFrame, dominio: list[str], hoy: str) -> alt.FacetChart:
 
 
 def render() -> None:
+    filtros_slot = st.sidebar.container()
     status = status_actual()
-    page_header(
-        "Roadmap — Equipo Producto IA",
-        f"Generado: {status.generado}" if status else "Fechas de desarrollo y QA por producto",
-    )
+    encabezado("Roadmap — Equipo Producto IA", status.generado if status else None,
+               "Fechas de desarrollo y QA por producto")
     if status is None:
         return
-    devs, est, txt = filtros(status)
+    devs, est, txt = filtros(status, filtros_slot)
     rm, sin_fechas = status_ia.roadmap(status)
     rm = filtrar(rm, devs, est, txt)
 

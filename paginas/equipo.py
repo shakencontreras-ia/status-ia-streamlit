@@ -14,7 +14,7 @@ import streamlit as st
 import status_ia
 from paginas import avance_id
 from paginas.status_ia import _parse
-from paginas.tema import page_header
+from paginas.tema import encabezado, page_header
 from status_ia import ESTADO_COLOR, StatusIA, pct
 
 
@@ -123,7 +123,7 @@ def render() -> None:
         )
         return
     status = _parse(texto)
-    page_header("Equipo — Desarrolladores de IA", f"Datos al {status.generado} · status.md del portafolio")
+    encabezado("Equipo — Desarrolladores de IA", status.generado, "status.md del portafolio")
 
     df = _panorama(status)
     if df.empty:
