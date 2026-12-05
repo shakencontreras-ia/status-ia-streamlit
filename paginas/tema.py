@@ -30,7 +30,10 @@ CSS = f"""
                                      color: {INK}; }}
   .stApp h1 {{ font-weight: 650; font-size: 1.7rem; padding-bottom: 0.1rem; }}
   .stApp h3 {{ font-weight: 600; font-size: 1.05rem; padding: 0.9rem 0 0.1rem; }}
-  [data-testid="stMetric"] {{ background: {SURFACE}; min-height: 122px; }}
+  [data-testid="stMetric"] {{ background: {SURFACE}; height: 100%; }}
+  /* tarjetas de indicadores de la misma altura dentro de una fila de columnas */
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] > [data-testid="stMetric"]),
+  [data-testid="stElementContainer"]:has(> [data-testid="stMetric"]) {{ height: 100%; }}
   [data-testid="stMetricLabel"] p {{ color: {INK_MUTED}; font-size: 0.82rem; }}
   [data-testid="stMetricValue"] {{ font-weight: 650; }}
   [data-testid="stCaptionContainer"] {{ color: {INK_MUTED}; }}
