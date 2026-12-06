@@ -1,6 +1,6 @@
 """Status IA — tablero Streamlit del equipo Producto IA.
 
-Mismo diseño que el tablero de I+D: tema en .streamlit/config.toml, estilos en
+Tema en .streamlit/config.toml, estilos, componentes y plantilla Plotly en
 paginas/tema.py y navegación lateral por páginas. El status.md se carga desde la
 barra lateral con contraseña (ADMIN_PASSWORD en Settings → Secrets).
 """
