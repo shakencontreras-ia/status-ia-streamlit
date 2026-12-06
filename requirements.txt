@@ -1,5 +1,7 @@
 streamlit>=1.50
 pandas
-altair
+plotly>=5.24,<8
+# pandas .style (tablas con el estado en color) lo necesita
+jinja2>=3.1.5
 # Páginas Entregas y Equipo: paquete del tablero de I+D (repo Reporte_Status_IA-, carpeta dashboard/)
 goes-rd-dashboard @ git+https://github.com/shakencontreras-ia/Reporte_Status_IA-.git@main#subdirectory=dashboard

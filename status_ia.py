@@ -141,6 +141,66 @@ def parse(md: str) -> StatusIA:
     )
 
 
+# ---------- salud del equipo ----------
+@dataclass
+class Salud:
+    nivel: str  # "verde" | "ámbar" | "rojo"
+    resumen: str
+    senales: list[tuple[str, int, str]]  # (etiqueta, cantidad, tono)
+
+    @property
+    def titulo(self) -> str:
+        return f"Equipo en {self.nivel}"
+
+
+def _conteo(status: StatusIA, prefijo: str) -> int:
+    return sum(len(v) for k, v in status.atencion.items() if k.startswith(prefijo))
+
+
+def _plural(n: int, uno: str, varios: str) -> str:
+    return f"{n} {uno if n == 1 else varios}"
+
+
+def _unir(partes: list[str]) -> str:
+    return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " y " + partes[-1]
+
+
+def salud(status: StatusIA) -> Salud:
+    """Semáforo del equipo a partir de "Requiere atención".
+
+    Rojo: alguna fecha vencida, 2+ bloqueados o 3+ personas sobre su cupo.
+    Ámbar: algún bloqueo, sobrecarga o vencimiento en ≤21 días. Verde: nada de eso.
+    """
+    bloq = _conteo(status, "Bloqueados")
+    venc = _conteo(status, "Fechas vencidas")
+    prox = _conteo(status, "Vencen en")
+    cupo = _conteo(status, "Desarrolladores sobre su cupo")
+    if venc or bloq >= 2 or cupo >= 3:
+        nivel = "rojo"
+    elif bloq or cupo or prox:
+        nivel = "ámbar"
+    else:
+        nivel = "verde"
+    partes = [
+        txt
+        for n, txt in [
+            (venc, _plural(venc, "fecha vencida", "fechas vencidas")),
+            (bloq, _plural(bloq, "producto bloqueado", "productos bloqueados")),
+            (cupo, _plural(cupo, "desarrollador sobre su cupo", "desarrolladores sobre su cupo")),
+            (prox, _plural(prox, "entrega vence en ≤21 días", "entregas vencen en ≤21 días")),
+        ]
+        if n
+    ]
+    resumen = (_unir(partes) + ".") if partes else "Sin bloqueos, vencimientos ni sobrecarga."
+    senales = [
+        ("Bloqueados", bloq, "critico" if bloq else "ok"),
+        ("Vencidas", venc, "critico" if venc else "ok"),
+        ("Sobre cupo", cupo, "alerta" if cupo else "ok"),
+        ("Vencen ≤21 d", prox, "alerta" if prox else "ok"),
+    ]
+    return Salud(nivel=nivel, resumen=resumen[0].upper() + resumen[1:], senales=senales)
+
+
 # ---------- roadmap ----------
 def _fecha(valor: object) -> pd.Timestamp | None:
     m = _FECHA.search(str(valor or ""))

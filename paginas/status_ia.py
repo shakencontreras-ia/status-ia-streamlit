@@ -15,7 +15,11 @@ import streamlit as st
 
 import status_ia
 from status_ia import ESTADO_COLOR, StatusIA, pct
-from paginas.tema import barra, encabezado, esc, tarjeta, tag
+from paginas import tema
+from paginas.tema import (
+    ACCENT, ACCENT_2, ACCENT_3, TONOS, anillo, avatar, barra, esc, hero, kpi, panel_salud, tag,
+    tarjeta,
+)
 
 
 # ---------- carga ----------
@@ -66,21 +70,24 @@ def status_actual() -> StatusIA | None:
             icon=":material/info:",
         )
         return None
-    return _parse(texto)
+    status = _parse(texto)
+    tema.registrar_personas(list(status.detalle))
+    return status
 
 
 def filtros(status: StatusIA, contenedor=None) -> tuple[list[str], list[str], str]:
     """Filtros de la barra lateral (en `contenedor` para que queden arriba de la carga)."""
     todas = status.productos()
     with contenedor if contenedor is not None else st.sidebar:
-        st.markdown("**Filtros**")
+        st.html('<div class="sx-side-t">Filtros</div>')
         devs = st.multiselect(
             "Desarrollador", list(status.detalle), format_func=nombre, placeholder="Todos",
             key="sia_dev",
         )
         estados = [e for e in ESTADO_COLOR if not todas.empty and e in set(todas["Estado"])]
         est = st.multiselect("Estado", estados, placeholder="Todos", key="sia_est")
-        txt = st.text_input("Buscar producto", placeholder="Ej. Gemini", key="sia_txt")
+        txt = st.text_input("Buscar producto", placeholder="Ej. Gemini", key="sia_txt",
+                            icon=":material/search:")
     return devs, est, txt
 
 
@@ -101,42 +108,62 @@ def filtrar(df: pd.DataFrame, devs: list[str], est: list[str], txt: str) -> pd.D
     return df
 
 
-def kpis(status: StatusIA) -> None:
+def _cifras(status: StatusIA) -> dict[str, object]:
     prod = status.resumen_valor("Productos asignados")
-    total = prod.split(" ")[0] if prod != "—" else "—"
     activos = re.search(r"activos:\s*(\d+)", prod)
     terminados = re.search(r"terminados:\s*(\d+)", prod)
-    alertas = sum(len(v) for v in status.atencion.values())
-    cols = st.columns(5)
-    cols[0].metric("Desarrolladores", status.resumen_valor("Desarrolladores"), border=True)
-    cols[1].metric("Productos", total, border=True,
-                   help="Productos asignados (uno compartido cuenta por persona).")
-    cols[2].metric("Activos", activos.group(1) if activos else "—", border=True,
-                   delta=f"{terminados.group(1)} en producción" if terminados else None,
-                   delta_color="off", delta_arrow="off")
-    cols[3].metric("Avance medio", status.resumen_valor("Avance medio"), border=True)
-    cols[4].metric("Alertas", alertas, border=True,
-                   delta="requieren atención" if alertas else "todo en orden",
-                   delta_color="inverse" if alertas else "normal",
-                   delta_arrow="off")
+    total = prod.split(" ")[0] if prod != "—" else "—"
+    return {
+        "total": total,
+        "activos": int(activos.group(1)) if activos else None,
+        "terminados": int(terminados.group(1)) if terminados else None,
+        "avance": status.resumen_valor("Avance medio"),
+        "devs": status.resumen_valor("Desarrolladores"),
+        "alertas": sum(len(v) for v in status.atencion.values()),
+    }
+
+
+def kpis(status: StatusIA) -> None:
+    c = _cifras(status)
+    total = int(c["total"]) if str(c["total"]).isdigit() else 0
+    activos, terminados, alertas = c["activos"], c["terminados"], c["alertas"]
+    libres = 0
+    if not status.capacidad.empty:
+        libres = int((status.capacidad["Disponible"].map(pct) > 0).sum())
+    avance = pct(c["avance"]) if c["avance"] != "—" else None
+    color_alerta = TONOS["critico" if alertas else "ok"][0]
+    tema.kpis([
+        kpi("Desarrolladores", c["devs"], "groups", ACCENT,
+            sub=f"<b>{libres}</b> con capacidad libre" if libres else "sin capacidad libre"),
+        kpi("Productos", c["total"], "inventory_2", ACCENT_3,
+            sub="asignados al equipo",
+            ayuda="Productos asignados (uno compartido cuenta por persona)."),
+        kpi("Activos", activos if activos is not None else "—", "bolt", ACCENT_2,
+            sub=f"<b>{terminados}</b> en producción" if terminados is not None else "",
+            anillo_pct=activos / total * 100 if activos is not None and total else None),
+        kpi("Avance medio", c["avance"], "trending_up", "#10b981",
+            sub="promedio del portafolio", anillo_pct=avance),
+        kpi("Alertas", alertas, "notifications_active", color_alerta,
+            sub="<b>requieren atención</b>" if alertas else "<b>todo en orden</b>"),
+    ])
 
 
 # ---------- vista ----------
-def _chips(status: StatusIA) -> None:
+def _por_estado(status: StatusIA) -> dict[str, int]:
     por_estado = status.resumen_valor("Por estado")
     if por_estado == "—":
-        return
+        return {}
     conteo = {re.sub(r"\s+\d+$", "", p.strip()): pct(p.split()[-1]) for p in por_estado.split("·")}
-    chips = []
-    for estado in [*ESTADO_COLOR, *[e for e in conteo if e not in ESTADO_COLOR]]:
-        if estado not in conteo:
-            continue
-        c = ESTADO_COLOR.get(estado, "#475569")
-        chips.append(
-            f'<span class="sia-chip" style="color:{c};border-color:{c}55;background:{c}12">'
-            f"{esc(estado)}<b>{conteo[estado]}</b></span>"
-        )
-    st.markdown(f'<div class="sia-chips">{"".join(chips)}</div>', unsafe_allow_html=True)
+    orden = [*ESTADO_COLOR, *[e for e in conteo if e not in ESTADO_COLOR]]
+    return {e: conteo[e] for e in orden if e in conteo}
+
+
+def _chips(status: StatusIA) -> None:
+    conteo = _por_estado(status)
+    if not conteo:
+        return
+    st.html(tema.pipeline(conteo, ESTADO_COLOR, "Pipeline del portafolio",
+                          f"{sum(conteo.values())} asignaciones por estado"))
 
 
 _ITEM = re.compile(r"^\*\*(.+?)\*\*\s+—\s+(.*)$")
@@ -147,7 +174,7 @@ def _fila(item: str) -> str:
     """Convierte una viñeta del status.md en una fila: producto, persona, estado, avance, nota."""
     m = _ITEM.match(item)
     if not m:
-        return f'<div class="sia-row"><div class="c">{esc(item)}</div></div>'
+        return f'<div class="sx-row"><div class="c">{esc(item)}</div></div>'
     titulo, resto = m.groups()
     partes = [x.strip() for x in resto.split(" · ")]
     dev, estado, avance, extra, comentario = partes[0], "", None, [], ""
@@ -165,7 +192,8 @@ def _fila(item: str) -> str:
         else:
             extra.append(parte)
     if not estado and "productos activos" in dev:  # "4 productos activos / cupo 3"
-        return (f'<div class="sia-row"><div class="l1"><span class="p">{esc(nombre(titulo))}</span>'
+        return (f'<div class="sx-row"><div class="l1">{avatar(titulo)}'
+                f'<span class="p">{esc(nombre(titulo))}</span>'
                 f'<span class="x">{tag(dev, "#dc2626")}</span></div></div>')
     color = ESTADO_COLOR.get(estado, "#475569")
     lado = []
@@ -180,8 +208,8 @@ def _fila(item: str) -> str:
     com = (f"<time>{esc(fecha.group(1))}</time> · {esc(comentario[fecha.end():])}"
            if fecha else esc(comentario))
     return (
-        f'<div class="sia-row"><div class="l1"><span class="p">{esc(titulo)}</span>'
-        f'<span class="d">{esc(nombre(dev))}</span>{tag(estado, color) if estado else ""}'
+        f'<div class="sx-row"><div class="l1"><span class="p">{esc(titulo)}</span>'
+        f'<span class="d">{avatar(dev)}{esc(nombre(dev))}</span>{tag(estado, color) if estado else ""}'
         f'<span class="x">{"".join(lado)}</span></div>'
         + (f'<div class="c">{com}</div>' if comentario else "")
         + "</div>"
@@ -189,69 +217,99 @@ def _fila(item: str) -> str:
 
 
 _TONO = {
-    "Bloqueados": "critico",
-    "Fechas vencidas": "critico",
-    "Vencen en": "alerta",
-    "Desarrolladores sobre su cupo": "alerta",
+    "Bloqueados": ("critico", "block"),
+    "Fechas vencidas": ("critico", "event_busy"),
+    "Vencen en": ("alerta", "schedule"),
+    "Desarrolladores sobre su cupo": ("alerta", "group"),
 }
 
 
 def _atencion(status: StatusIA) -> None:
     _chips(status)
-    tarjetas = []
+    con, vacias = [], []
     for titulo, items in status.atencion.items():
         limpio = re.sub(r"\s*\(\d+\)$", "", titulo)
-        tono = next((t for k, t in _TONO.items() if limpio.startswith(k)), "alerta")
-        tarjetas.append(tarjeta(limpio, [_fila(i) for i in items], tono))
-    # Lo que tiene pendientes primero; las tarjetas vacías al final.
-    tarjetas.sort(key=lambda html_: "sia-vacio" in html_)
-    cols = st.columns(2, gap="medium")
-    for i, html_ in enumerate(tarjetas):
-        cols[i % 2].markdown(html_, unsafe_allow_html=True)
-    st.markdown(
+        tono, ic = next((v for k, v in _TONO.items() if limpio.startswith(k)), ("alerta", "flag"))
+        if items:
+            con.append(tarjeta(limpio, [_fila(i) for i in items], tono, ic=ic))
+        else:
+            vacias.append(limpio)
+    if con:
+        cols = st.columns(2 if len(con) > 1 else 1, gap="medium")
+        for i, html_ in enumerate(con):
+            with cols[i % len(cols)]:
+                st.html(html_)
+    st.html(tema.sin_pendientes(vacias))
+    st.html(
         tarjeta("Producción y QA", [_fila(i) for i in status.prodqa], "info",
-                vacio="Nada en QA ni en producción"),
-        unsafe_allow_html=True,
+                vacio="Nada en QA ni en producción", ic="rocket_launch",
+                subtitulo="Lo que está saliendo o ya salió")
+    )
+
+
+def _celda_fechas(r: pd.Series) -> str:
+    partes = []
+    ini, fin, pru = (str(r.get(k, "") or "—") for k in ("Inicio", "Fin", "Pruebas"))
+    if ini != "—" or fin != "—":
+        partes.append(f"{esc(ini)} → {esc(fin)}")
+    if pru not in ("—", ""):
+        partes.append(f"QA: {esc(pru)}")
+    return "<br>".join(partes) or "Sin fechas"
+
+
+def _panel_persona(dev: str, d: status_ia.Desarrollador, t: pd.DataFrame,
+                   cap: dict | None) -> str:
+    prom = round(d.tabla["Avance"].map(pct).mean())
+    bloq = int((d.tabla["Estado"] == "Bloqueado").sum())
+    stats = [f"<div><b>{len(d.tabla)}</b>productos</div>"]
+    if cap:
+        color = tema.CARGA_COLOR.get(cap["Carga"], ACCENT)
+        stats.append(f'<div><b style="color:{color}">{cap["Activos"]}/{cap["Cupo"]}</b>activos / cupo</div>')
+    if bloq:
+        stats.append(f'<div><b style="color:#dc2626">{bloq}</b>bloqueado{"s" if bloq > 1 else ""}</div>')
+    stats.append(f"<div>{anillo(prom, ACCENT)}</div>")
+    filas = ['<div class="sx-prod hd"><span>Producto</span><span>Estado</span><span>Avance</span>'
+             '<span>Fechas</span><span>Último comentario</span></div>']
+    for _, r in t.iterrows():
+        color = ESTADO_COLOR.get(r["Estado"], "#475569")
+        com = str(r.get("Último comentario", "") or "")
+        fecha = _FECHA_COM.match(com)
+        com_html = (f"<time>{esc(fecha.group(1))}</time> · {esc(com[fecha.end():])}"
+                    if fecha else esc(com))
+        filas.append(
+            f'<div class="sx-prod"><span class="p">{esc(r["Producto"])}</span>'
+            f'<span>{tag(r["Estado"], color)}</span>'
+            f'<span class="a">{barra(r["Avance"], color)}{r["Avance"]}%</span>'
+            f'<span class="fx">{_celda_fechas(r)}</span>'
+            f'<span class="cm" title="{esc(com)}">{com_html}</span></div>'
+        )
+    aus = (f'<div class="sx-aus" style="margin:.6rem 1.1rem 0">{tema.icono("event_busy")}'
+           f"Ausencias: {esc(d.ausencias)}</div>" if d.ausencias else "")
+    return (
+        f'<div class="sx-panel"><div class="sx-panel-h"><div class="who">{avatar(dev, grande=True)}'
+        f'<div><div class="n">{esc(nombre(dev))}</div><div class="r">{esc(d.desc)}</div></div></div>'
+        f'<div class="st">{"".join(stats)}</div></div>{aus}{"".join(filas)}</div>'
     )
 
 
 def _detalle(status: StatusIA, devs: list[str], est: list[str], txt: str) -> None:
-    hay = False
+    from paginas import equipo  # import local: equipo importa este módulo
+
+    pan = equipo._panorama(status)
+    caps = {r["Desarrollador"]: r for r in pan.to_dict("records")} if not pan.empty else {}
+    paneles = []
     for dev, d in status.detalle.items():
         if d.tabla.empty or (devs and dev not in devs):
             continue
         t = filtrar(d.tabla.assign(Desarrollador=dev), [], est, txt).drop(columns="Desarrollador")
         if t.empty:
             continue
-        hay = True
         t = t.assign(Avance=t["Avance"].map(pct))
-        prom = round(d.tabla["Avance"].map(pct).mean())
-        bloq = int((d.tabla["Estado"] == "Bloqueado").sum())
-        aviso = f" · :red[{bloq} bloqueado{'s' if bloq > 1 else ''}]" if bloq else ""
-        with st.expander(
-            f"**{nombre(dev)}** · {len(d.tabla)} productos · {prom}% promedio{aviso}",
-            expanded=bool(devs or est or txt),
-        ):
-            if d.desc:
-                st.caption(d.desc)
-            if d.ausencias:
-                st.info(f"Ausencias: {d.ausencias}", icon=":material/event_busy:")
-            st.dataframe(
-                t.style.map(
-                    lambda e: f"color: {ESTADO_COLOR.get(e, '#191919')}; font-weight: 600",
-                    subset=["Estado"],
-                ),
-                hide_index=True,
-                width="stretch",
-                column_config={
-                    "Avance": st.column_config.ProgressColumn(
-                        "Avance", min_value=0, max_value=100, format="%d%%"
-                    ),
-                    "Último comentario": st.column_config.TextColumn(width="large"),
-                },
-            )
-    if not hay:
+        paneles.append(_panel_persona(dev, d, t, caps.get(dev)))
+    if not paneles:
         st.caption("Ningún producto coincide con los filtros.")
+        return
+    st.html("".join(paneles))
 
 
 def _capacidad(status: StatusIA) -> None:
@@ -263,39 +321,40 @@ def _capacidad(status: StatusIA) -> None:
         return
     if status.capacidad_nota:
         st.success(status.capacidad_nota, icon=":material/person_add:")
-    st.altair_chart(equipo._grafico_carga(df.assign(Desarrollador=df["Desarrollador"].map(nombre))),
-                    width="stretch")
-    st.dataframe(
-        df.assign(Desarrollador=df["Desarrollador"].map(nombre))[
-            ["Desarrollador", "Productos", "Activos", "Cupo", "Disponible", "Avance medio",
-             "Carga"]
-        ].style.map(
-            lambda v: {"Sobre cupo": "color:#dc2626;font-weight:600",
-                       "Al límite": "color:#a16207;font-weight:600",
-                       "Con capacidad": "color:#16a34a;font-weight:600"}.get(v, ""),
-            subset=["Carga"],
-        ),
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "Avance medio": st.column_config.ProgressColumn(
-                min_value=0, max_value=100, format="%d%%"
-            )
-        },
-    )
+    equipo.tarjetas(status, df)
+    tema.seccion("Carga frente a cupo", "Productos activos de cada persona contra su cupo",
+                 "stacked_bar_chart")
+    equipo.grafico_carga(df)
+    with st.expander(":material/table: Ver tabla de capacidad"):
+        equipo.tabla_capacidad(df, columnas=["Desarrollador", "Productos", "Activos", "Cupo",
+                                             "Disponible", "Avance medio", "Carga"])
 
 
 def render() -> None:
     filtros_slot = st.sidebar.container()
+    cabecera = st.container()
     status = status_actual()
-    encabezado("Status IA — Equipo Producto IA",
-               status.generado if status else None,
-               "Status del portafolio de productos IA" if status is None else "")
     if status is None:
+        with cabecera:
+            hero("Status IA", "Status del portafolio de productos IA",
+                 resaltar="— Equipo Producto IA")
         return
+    c = _cifras(status)
+    s = status_ia.salud(status)
+    resumen = " · ".join(
+        x for x in [
+            f"{c['total']} productos" if c["total"] != "—" else "",
+            f"{c['activos']} activos" if c["activos"] is not None else "",
+            f"avance medio {c['avance']}" if c["avance"] != "—" else "",
+        ] if x
+    )
+    with cabecera:
+        hero("Status IA", resumen, status.generado, resaltar="— Equipo Producto IA",
+             eyebrow="Portafolio de productos IA",
+             lado=panel_salud(s.nivel, s.titulo, s.resumen, s.senales))
     devs, est, txt = filtros(status, filtros_slot)
     kpis(status)
-    alertas = sum(len(v) for v in status.atencion.values())
+    alertas = c["alertas"]
     tab_res, tab_det, tab_cap = st.tabs(
         [
             f":material/warning: Requiere atención ({alertas})",

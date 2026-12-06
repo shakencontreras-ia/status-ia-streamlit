@@ -1,6 +1,8 @@
 # Status IA — tablero Streamlit
 
-Mismo diseño que el tablero de I+D (avance-id-goes): tema en `.streamlit/config.toml`, estilos en `paginas/tema.py` y páginas **Status IA** y **Roadmap** en el menú lateral.
+Diseño ejecutivo: tema en `.streamlit/config.toml` (tipografía Inter, barra lateral oscura), estilos, componentes (encabezado con semáforo del equipo, tarjetas de indicadores, tarjetas por persona) y plantilla Plotly en `paginas/tema.py`. Páginas **Status IA**, **Roadmap**, **Entregas** y **Equipo** en el menú lateral.
+
+El semáforo del encabezado sale de "Requiere atención": **rojo** si hay fechas vencidas, 2+ bloqueados o 3+ personas sobre su cupo; **ámbar** si hay algún bloqueo, sobrecarga o vencimiento en ≤21 días; **verde** si no hay nada de eso.
 
 Tablero del status del equipo Producto IA. El código vive en un repo **privado**; los datos (`status.md`) se cargan desde la propia app, nunca se suben a GitHub.
 
