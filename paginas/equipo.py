@@ -7,15 +7,15 @@ no se muestran datos de demostración para no confundir con el equipo real.
 
 from __future__ import annotations
 
-import altair as alt
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 import status_ia
-from paginas import avance_id
-from paginas.status_ia import _parse
-from paginas.tema import encabezado, page_header
-from status_ia import ESTADO_COLOR, StatusIA, pct
+from paginas import avance_id, tema
+from paginas.status_ia import _parse, _panel_persona
+from paginas.tema import ACCENT, ACCENT_2, ACCENT_3, CARGA_COLOR, hero, kpi, nombre_persona
+from status_ia import StatusIA, pct
 
 
 def _panorama(status: StatusIA) -> pd.DataFrame:
@@ -45,105 +45,60 @@ def _panorama(status: StatusIA) -> pd.DataFrame:
     return pd.DataFrame(filas)
 
 
-def _grafico_carga(df: pd.DataFrame) -> alt.Chart:
-    largo = df[["Desarrollador", "Activos", "Cupo"]].melt(
-        id_vars="Desarrollador", var_name="Medida", value_name="Cantidad"
+def tarjetas(status: StatusIA, df: pd.DataFrame) -> None:
+    orden = {"Sobre cupo": 0, "Al límite": 1, "Con capacidad": 2}
+    filas = sorted(df.to_dict("records"), key=lambda f: orden.get(f["Carga"], 3))
+    tema.personas([
+        tema.tarjeta_persona(f, status.detalle[f["Desarrollador"]].ausencias
+                             if f["Desarrollador"] in status.detalle else "")
+        for f in filas
+    ])
+
+
+def grafico_carga(df: pd.DataFrame) -> None:
+    d = df.assign(Nombre=df["Desarrollador"].map(nombre_persona)).iloc[::-1]
+    colores = [CARGA_COLOR.get(c, ACCENT) for c in d["Carga"]]
+    fig = go.Figure()
+    fig.add_bar(
+        y=d["Nombre"], x=d["Cupo"], orientation="h", name="Cupo", width=0.72,
+        marker={"color": "#e0e7ff", "cornerradius": 6},
+        hovertemplate="%{y}<br>Cupo: %{x}<extra></extra>",
     )
-    return (
-        alt.Chart(largo)
-        .mark_bar(cornerRadiusEnd=3)
-        .encode(
-            y=alt.Y("Desarrollador:N", sort=df["Desarrollador"].tolist(), title=None),
-            yOffset="Medida:N",
-            x=alt.X("Cantidad:Q", title="Productos", axis=alt.Axis(tickMinStep=1)),
-            color=alt.Color(
-                "Medida:N",
-                scale=alt.Scale(domain=["Activos", "Cupo"], range=["#257de0", "#cce3fd"]),
-                legend=alt.Legend(orient="top", title=None),
-            ),
-            tooltip=["Desarrollador", "Medida", "Cantidad"],
-        )
-        .properties(height=alt.Step(14))
+    fig.add_bar(
+        y=d["Nombre"], x=d["Activos"], orientation="h", name="Activos", width=0.38,
+        marker={"color": colores, "cornerradius": 6},
+        text=[f"{a}/{c}" for a, c in zip(d["Activos"], d["Cupo"], strict=True)],
+        textposition="outside", textfont={"size": 12, "color": tema.INK_SOFT},
+        customdata=d["Carga"], cliponaxis=False,
+        hovertemplate="%{y}<br>Activos: %{x}<br>%{customdata}<extra></extra>",
+    )
+    tope = max(int(d["Cupo"].max()), int(d["Activos"].max())) + 1
+    fig.update_layout(
+        barmode="overlay", showlegend=False, bargap=0.25,
+        xaxis={"title": None, "dtick": 1, "range": [0, tope]},
+        yaxis={"title": None, "ticksuffix": "   "},
+    )
+    tema.plotly(fig, alto=70 + 44 * len(d))
+    st.html(
+        '<div class="sx-pipe-leg" style="margin:-.4rem 0 .8rem">'
+        '<span class="sx-leg" style="--c:#e0e7ff"><i></i>Cupo</span>'
+        + "".join(f'<span class="sx-leg" style="--c:{c}"><i></i>Activos · {esc}</span>'
+                  for esc, c in CARGA_COLOR.items())
+        + "</div>"
     )
 
 
-def _detalle_persona(status: StatusIA, df: pd.DataFrame) -> None:
-    st.subheader("Detalle por persona", anchor=False)
-    persona = st.selectbox(
-        "Persona", df["Desarrollador"].tolist(), label_visibility="collapsed", key="eq_persona"
-    )
-    fila = df.set_index("Desarrollador").loc[persona]
-    dev = status.detalle.get(persona)
-    if dev and dev.desc:
-        st.caption(dev.desc)
-    c = st.columns(4)
-    c[0].metric("Productos", int(fila["Productos"]), border=True)
-    c[1].metric("Activos / cupo", f"{int(fila['Activos'])} / {int(fila['Cupo'])}", border=True)
-    c[2].metric("Avance medio", f"{int(fila['Avance medio'])}%", border=True)
-    c[3].metric("Bloqueados", int(fila["Bloqueados"]), border=True)
-    if dev and dev.ausencias:
-        st.info(f"Ausencias: {dev.ausencias}", icon=":material/event_busy:")
-    if dev is None or dev.tabla.empty:
-        return
-    tabla = dev.tabla.assign(Avance=dev.tabla["Avance"].map(pct))
+_ESTILO_CARGA = {"Sobre cupo": "color:#dc2626;font-weight:600",
+                 "Al límite": "color:#a16207;font-weight:600",
+                 "Con capacidad": "color:#16a34a;font-weight:600"}
+
+
+def tabla_capacidad(df: pd.DataFrame, columnas: list[str] | None = None) -> None:
+    vista = df.assign(Desarrollador=df["Desarrollador"].map(nombre_persona))
+    if columnas:
+        vista = vista[columnas]
     st.dataframe(
-        tabla.style.map(
-            lambda e: f"color: {ESTADO_COLOR.get(e, '#191919')}; font-weight: 600",
-            subset=["Estado"],
-        ),
-        column_config={
-            "Avance": st.column_config.ProgressColumn("Avance", format="%d%%", min_value=0,
-                                                      max_value=100),
-            "Último comentario": st.column_config.TextColumn(width="large"),
-        },
-        hide_index=True,
-        width="stretch",
-    )
-
-
-def _actividad_github() -> None:
-    st.divider()
-    if not avance_id.tiene_token():
-        st.caption(
-            ":material/info: La actividad en GitHub (PRs integrados, revisiones, ciclo) aparece "
-            "aquí cuando la app tenga el secreto GITHUB_TOKEN."
-        )
-        return
-    avance_id.equipo()
-
-
-def render() -> None:
-    texto = status_ia.cargar()
-    if not texto:
-        page_header("Equipo", "Desarrolladores de IA")
-        st.info(
-            "Aún no hay status cargado. Súbelo desde la página **Status IA** "
-            "(barra lateral → Cargar status.md).",
-            icon=":material/info:",
-        )
-        return
-    status = _parse(texto)
-    encabezado("Equipo — Desarrolladores de IA", status.generado, "status.md del portafolio")
-
-    df = _panorama(status)
-    if df.empty:
-        st.warning("El status.md no trae la sección de Capacidad.")
-        return
-
-    k = st.columns(4)
-    k[0].metric("Desarrolladores", len(df), border=True)
-    k[1].metric("Productos activos", int(df["Activos"].sum()), border=True)
-    k[2].metric("Sobre su cupo", int((df["Carga"] == "Sobre cupo").sum()), border=True)
-    k[3].metric("Con capacidad", int((df["Disponible"] > 0).sum()), border=True)
-
-    st.subheader("Panorama", anchor=False)
-    st.dataframe(
-        df.style.map(
-            lambda v: {"Sobre cupo": "color:#dc2626;font-weight:600",
-                       "Al límite": "color:#a16207;font-weight:600",
-                       "Con capacidad": "color:#16a34a;font-weight:600"}.get(v, ""),
-            subset=["Carga"],
-        ),
+        vista.style.map(lambda v: _ESTILO_CARGA.get(v, ""), subset=["Carga"]),
         column_config={
             "Desarrollador": st.column_config.TextColumn(pinned=True),
             "Rol": st.column_config.TextColumn(width="medium"),
@@ -153,12 +108,94 @@ def render() -> None:
         hide_index=True,
         width="stretch",
     )
+
+
+def _detalle_persona(status: StatusIA, df: pd.DataFrame) -> None:
+    tema.seccion("Detalle por persona", "Productos, avance y últimos comentarios", "person_search")
+    persona = st.selectbox(
+        "Persona", df["Desarrollador"].tolist(), format_func=nombre_persona,
+        label_visibility="collapsed", key="eq_persona",
+    )
+    fila = df.set_index("Desarrollador").loc[persona]
+    dev = status.detalle.get(persona)
+    color = CARGA_COLOR.get(fila["Carga"], ACCENT)
+    bloq = int(fila["Bloqueados"])
+    tema.kpis([
+        kpi("Productos", int(fila["Productos"]), "inventory_2", ACCENT_3),
+        kpi("Activos / cupo", f"{int(fila['Activos'])} / {int(fila['Cupo'])}", "speed", color,
+            sub=f"<b>{fila['Carga']}</b>"),
+        kpi("Avance medio", f"{int(fila['Avance medio'])}%", "trending_up", "#10b981",
+            anillo_pct=float(fila["Avance medio"])),
+        kpi("Bloqueados", bloq, "block", "#dc2626" if bloq else "#16a34a",
+            sub="<b>requiere atención</b>" if bloq else "sin bloqueos"),
+    ])
+    if dev is None or dev.tabla.empty:
+        return
+    tabla = dev.tabla.assign(Avance=dev.tabla["Avance"].map(pct))
+    st.html(_panel_persona(persona, dev, tabla, fila.to_dict() | {"Desarrollador": persona}))
+
+
+def _actividad_github() -> None:
+    st.divider()
+    if not avance_id.tiene_token():
+        tema.nota(
+            "La actividad en GitHub (PRs integrados, revisiones, ciclo) aparece aquí cuando la "
+            "app tenga el secreto GITHUB_TOKEN."
+        )
+        return
+    avance_id.equipo()
+
+
+def render() -> None:
+    texto = status_ia.cargar()
+    if not texto:
+        hero("Equipo", "Desarrolladores de IA")
+        st.info(
+            "Aún no hay status cargado. Súbelo desde la página **Status IA** "
+            "(barra lateral → Cargar status.md).",
+            icon=":material/info:",
+        )
+        return
+    status = _parse(texto)
+    tema.registrar_personas(list(status.detalle))
+    df = _panorama(status)
+    if df.empty:
+        hero("Equipo", "Desarrolladores de IA", status.generado)
+        st.warning("El status.md no trae la sección de Capacidad.")
+        return
+
+    sobre = int((df["Carga"] == "Sobre cupo").sum())
+    libres = int(df["Disponible"].clip(lower=0).sum())
+    hero("Equipo", "Carga, cupo y avance de cada persona", status.generado,
+         resaltar="— Desarrolladores de IA",
+         lado=tema.stat_lateral("Capacidad libre", f"{libres} lugares",
+                                f"{int((df['Disponible'] > 0).sum())} personas pueden tomar algo nuevo"))
+
+    total_cupo = int(df["Cupo"].sum())
+    activos = int(df["Activos"].sum())
+    tema.kpis([
+        kpi("Desarrolladores", len(df), "groups", ACCENT),
+        kpi("Productos activos", activos, "bolt", ACCENT_2,
+            sub=f"de <b>{total_cupo}</b> lugares de cupo",
+            anillo_pct=activos / total_cupo * 100 if total_cupo else None),
+        kpi("Sobre su cupo", sobre, "warning", "#dc2626" if sobre else "#16a34a",
+            sub="<b>requieren redistribuir</b>" if sobre else "nadie sobrecargado"),
+        kpi("Con capacidad", int((df["Disponible"] > 0).sum()), "person_add", "#10b981",
+            sub=f"<b>{libres}</b> lugares libres"),
+    ])
+
     if status.capacidad_nota:
         st.success(status.capacidad_nota, icon=":material/person_add:")
+    tema.seccion("Panorama del equipo", "Ordenado por carga: primero quien está sobre su cupo",
+                 "groups")
+    tarjetas(status, df)
+    with st.expander(":material/table: Ver tabla del panorama"):
+        tabla_capacidad(df)
 
-    st.subheader("Carga frente a cupo", anchor=False)
-    st.caption("Productos activos (en desarrollo, elaborando, QA, testing o bugs) frente al cupo.")
-    st.altair_chart(_grafico_carga(df), width="stretch")
+    tema.seccion("Carga frente a cupo",
+                 "Productos activos (en desarrollo, elaborando, QA, testing o bugs) frente al cupo",
+                 "stacked_bar_chart")
+    grafico_carga(df)
 
     _detalle_persona(status, df)
     _actividad_github()
