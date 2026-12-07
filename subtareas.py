@@ -288,7 +288,7 @@ def fusionar(status: StatusIA, datos: Datos | None) -> dict[str, dict[str, list[
         if d.tabla.empty:
             continue
         for producto in dict.fromkeys(d.tabla["Producto"]):
-            subs = list(d.subtareas.get(producto, []))
+            subs = list((getattr(d, "subtareas", None) or {}).get(producto, []))
             if datos:
                 en_status = {_clave(t) for s in subs for t in (s.texto, texto_exportado(s))}
                 subs += [
@@ -364,7 +364,7 @@ def exportar_md(texto: str, status: StatusIA, datos: Datos | None) -> str:
                 sin_bloque.append(linea)
         while sin_bloque and not sin_bloque[-1].strip():
             sin_bloque.pop()
-        completo = {**propias, **d.subtareas_huerfanas}
+        completo = {**propias, **(getattr(d, "subtareas_huerfanas", None) or {})}
         nuevo = [*sin_bloque, "", *_bloque(completo)]
         if fin < len(lineas):
             nuevo.append("")

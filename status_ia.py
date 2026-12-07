@@ -7,7 +7,7 @@ más el guardado del último status.md cargado desde la app.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import pandas as pd
@@ -75,6 +75,25 @@ class StatusIA:
             d.tabla.assign(Desarrollador=n) for n, d in self.detalle.items() if not d.tabla.empty
         ]
         return pd.concat(partes, ignore_index=True) if partes else pd.DataFrame()
+
+
+def _campos(cls: type) -> tuple[str, ...]:
+    return tuple(f.name for f in fields(cls))
+
+
+# Cambia sola cuando cambian los campos de las clases: sirve de clave de caché para que un
+# objeto guardado con una versión anterior del código nunca se reutilice tras un despliegue.
+ESQUEMA = (_campos(StatusIA), _campos(Desarrollador), _campos(Subtarea))
+
+
+def vigente(status: object) -> bool:
+    """¿El objeto tiene todos los campos de la versión actual? (False si viene de código viejo)."""
+    if not isinstance(status, StatusIA) or not all(hasattr(status, c) for c in ESQUEMA[0]):
+        return False
+    return all(
+        isinstance(d, Desarrollador) and all(hasattr(d, c) for c in ESQUEMA[1])
+        for d in status.detalle.values()
+    )
 
 
 # ---------- almacenamiento ----------

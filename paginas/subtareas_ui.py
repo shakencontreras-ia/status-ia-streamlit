@@ -10,7 +10,9 @@ Sin ellos la app sigue funcionando: muestra las subtareas del status.md en solo 
 
 from __future__ import annotations
 
+import functools
 import hmac
+import logging
 import os
 from datetime import date
 from pathlib import Path
@@ -21,6 +23,29 @@ import subtareas
 from status_ia import StatusIA, Subtarea
 
 _TTL = 30  # segundos que se reutiliza la lectura de GitHub
+_log = logging.getLogger(__name__)
+
+
+def _seguro(que: str, *, valor=None, aviso: bool = True, en_sidebar: bool = False):
+    """Las subtareas y descargas son extras: si fallan se registra y se sigue con la página."""
+
+    def deco(fn):
+        @functools.wraps(fn)
+        def envuelta(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except Exception:
+                _log.exception("Falló %s", que)
+                if aviso:
+                    (st.sidebar if en_sidebar else st).caption(
+                        f":material/error: No se pudo mostrar {que}. El resto del tablero "
+                        "funciona con normalidad."
+                    )
+                return valor
+
+        return envuelta
+
+    return deco
 
 
 # ---------- configuración y lectura ----------
@@ -46,8 +71,12 @@ def _leer(cfg: subtareas.Config) -> tuple[dict, str]:
         return alm.leer(), ""
     except subtareas.ErrorAlmacen as exc:
         return subtareas.vacio(), str(exc)
+    except Exception:
+        _log.exception("Falló la lectura de subtareas")
+        return subtareas.vacio(), "Error inesperado al leer las subtareas guardadas."
 
 
+@_seguro("las subtareas", valor={}, aviso=False)
 def fusionadas(status: StatusIA) -> dict[str, dict[str, list[Subtarea]]]:
     """Subtareas por desarrollador y producto (status.md + app); vacío si no hay ninguna."""
     datos, _ = _leer(config())
@@ -74,6 +103,7 @@ Ingeniero de IA
 """
 
 
+@_seguro("la ayuda de subtareas", en_sidebar=True)
 def ayuda_sidebar() -> None:
     """Ayuda en la barra lateral: cómo escribir subtareas en el status.md."""
     with st.sidebar.expander(":material/checklist: Cómo agregar subtareas"):
@@ -97,6 +127,7 @@ def ayuda_sidebar() -> None:
 PLANTILLA = Path(__file__).resolve().parents[1] / "ejemplos" / "plantilla_status.md"
 
 
+@_seguro("las descargas", en_sidebar=True)
 def descargas_sidebar(texto: str, status: StatusIA | None) -> None:
     """Botones de la barra lateral: el status.md actual (con las subtareas de la app) y la plantilla.
 
@@ -133,11 +164,16 @@ def _desbloqueado() -> bool:
 def _aplicar(accion, *args, **kwargs) -> None:
     """Escribe en el almacén y deja el resultado en la sesión (se muestra en el siguiente ciclo)."""
     alm = subtareas.almacen(config())
+    if alm is None:
+        st.session_state["sub_msg"] = ("error", "Guardar subtareas no está configurado.")
+        return
     try:
-        assert alm is not None
         alm.modificar(lambda datos: accion(datos, *args, **kwargs))
     except subtareas.ErrorAlmacen as exc:
         st.session_state["sub_msg"] = ("error", str(exc))
+    except Exception:
+        _log.exception("Falló el guardado de subtareas")
+        st.session_state["sub_msg"] = ("error", "No se pudo guardar la subtarea. Inténtalo de nuevo.")
     else:
         _leer.clear()
         st.session_state["sub_msg"] = ("ok", "Listo, la subtarea quedó guardada.")
@@ -184,6 +220,7 @@ def _desbloquear(cfg: subtareas.Config, key: str) -> None:
             st.error("Contraseña incorrecta.")
 
 
+@_seguro("el editor de subtareas")
 def gestor(status: StatusIA, dev: str | None = None, key: str = "sub") -> None:
     """Expander para agregar y marcar subtareas. Si `dev` viene fijo no se pide la persona."""
     cfg = config()
