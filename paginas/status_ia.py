@@ -15,7 +15,7 @@ import streamlit as st
 
 import status_ia
 from status_ia import ESTADO_COLOR, StatusIA, pct
-from paginas import tema
+from paginas import subtareas_ui, tema
 from paginas.tema import (
     ACCENT, ACCENT_2, ACCENT_3, TONOS, anillo, avatar, barra, esc, hero, kpi, panel_salud, tag,
     tarjeta,
@@ -62,8 +62,10 @@ def panel_carga() -> None:
 def status_actual() -> StatusIA | None:
     """Muestra el panel de carga y devuelve el status publicado (o None)."""
     panel_carga()
+    subtareas_ui.ayuda_sidebar()
     texto = status_ia.cargar()
     if not texto:
+        subtareas_ui.descargas_sidebar("", None)
         st.info(
             "Aún no hay status cargado. En el portafolio pulsa **⤓ status.md** y súbelo desde "
             "**Cargar status.md** en la barra lateral.",
@@ -72,6 +74,7 @@ def status_actual() -> StatusIA | None:
         return None
     status = _parse(texto)
     tema.registrar_personas(list(status.detalle))
+    subtareas_ui.descargas_sidebar(texto, status)
     return status
 
 
@@ -257,8 +260,15 @@ def _celda_fechas(r: pd.Series) -> str:
     return "<br>".join(partes) or "Sin fechas"
 
 
+def _aviso_huerfanas(huerfanas: dict) -> str:
+    nombres = ", ".join(f"«{esc(n)}»" for n in huerfanas)
+    return (f'<div class="sx-aus" style="margin:.6rem 1.1rem 0">{tema.icono("warning")}'
+            f"Subtareas de productos que no están en la tabla (revisa el nombre en el status.md): "
+            f"{nombres}</div>")
+
+
 def _panel_persona(dev: str, d: status_ia.Desarrollador, t: pd.DataFrame,
-                   cap: dict | None) -> str:
+                   cap: dict | None, subs: dict | None = None) -> str:
     prom = round(d.tabla["Avance"].map(pct).mean())
     bloq = int((d.tabla["Estado"] == "Bloqueado").sum())
     stats = [f"<div><b>{len(d.tabla)}</b>productos</div>"]
@@ -270,21 +280,25 @@ def _panel_persona(dev: str, d: status_ia.Desarrollador, t: pd.DataFrame,
     stats.append(f"<div>{anillo(prom, ACCENT)}</div>")
     filas = ['<div class="sx-prod hd"><span>Producto</span><span>Estado</span><span>Avance</span>'
              '<span>Fechas</span><span>Último comentario</span></div>']
+    subs = subs or {}
     for _, r in t.iterrows():
         color = ESTADO_COLOR.get(r["Estado"], "#475569")
         com = str(r.get("Último comentario", "") or "")
         fecha = _FECHA_COM.match(com)
         com_html = (f"<time>{esc(fecha.group(1))}</time> · {esc(com[fecha.end():])}"
                     if fecha else esc(com))
-        filas.append(
+        filas.append(tema.producto_con_subtareas(
             f'<div class="sx-prod"><span class="p">{esc(r["Producto"])}</span>'
             f'<span>{tag(r["Estado"], color)}</span>'
             f'<span class="a">{barra(r["Avance"], color)}{r["Avance"]}%</span>'
             f'<span class="fx">{_celda_fechas(r)}</span>'
-            f'<span class="cm" title="{esc(com)}">{com_html}</span></div>'
-        )
+            f'<span class="cm" title="{esc(com)}">{com_html}</span></div>',
+            subs.get(r["Producto"], []),
+        ))
     aus = (f'<div class="sx-aus" style="margin:.6rem 1.1rem 0">{tema.icono("event_busy")}'
            f"Ausencias: {esc(d.ausencias)}</div>" if d.ausencias else "")
+    if d.subtareas_huerfanas:
+        aus += _aviso_huerfanas(d.subtareas_huerfanas)
     return (
         f'<div class="sx-panel"><div class="sx-panel-h"><div class="who">{avatar(dev, grande=True)}'
         f'<div><div class="n">{esc(nombre(dev))}</div><div class="r">{esc(d.desc)}</div></div></div>'
@@ -298,6 +312,7 @@ def _detalle(status: StatusIA, devs: list[str], est: list[str], txt: str) -> Non
     pan = equipo._panorama(status)
     caps = {r["Desarrollador"]: r for r in pan.to_dict("records")} if not pan.empty else {}
     paneles = []
+    subs = subtareas_ui.fusionadas(status)
     for dev, d in status.detalle.items():
         if d.tabla.empty or (devs and dev not in devs):
             continue
@@ -305,11 +320,12 @@ def _detalle(status: StatusIA, devs: list[str], est: list[str], txt: str) -> Non
         if t.empty:
             continue
         t = t.assign(Avance=t["Avance"].map(pct))
-        paneles.append(_panel_persona(dev, d, t, caps.get(dev)))
+        paneles.append(_panel_persona(dev, d, t, caps.get(dev), subs.get(dev)))
     if not paneles:
         st.caption("Ningún producto coincide con los filtros.")
-        return
-    st.html("".join(paneles))
+    else:
+        st.html("".join(paneles))
+    subtareas_ui.gestor(status, key="sia")
 
 
 def _capacidad(status: StatusIA) -> None:
