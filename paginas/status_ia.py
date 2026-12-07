@@ -24,8 +24,21 @@ from paginas.tema import (
 
 # ---------- carga ----------
 @st.cache_data(show_spinner=False)
-def _parse(texto: str) -> StatusIA:
+def _parse_cache(texto: str, esquema: tuple) -> StatusIA:
     return status_ia.parse(texto)
+
+
+def _parse(texto: str) -> StatusIA:
+    """status.md → StatusIA, con caché; nunca devuelve un objeto de una versión anterior.
+
+    Streamlit Cloud recarga el código sin reiniciar el proceso y st.cache_data conserva lo
+    calculado antes: el esquema va en la clave y, por si acaso, se valida el resultado.
+    """
+    status = _parse_cache(texto, status_ia.ESQUEMA)
+    if not status_ia.vigente(status):
+        _parse_cache.clear()
+        status = status_ia.parse(texto)
+    return status
 
 
 def _password() -> str:
@@ -297,8 +310,9 @@ def _panel_persona(dev: str, d: status_ia.Desarrollador, t: pd.DataFrame,
         ))
     aus = (f'<div class="sx-aus" style="margin:.6rem 1.1rem 0">{tema.icono("event_busy")}'
            f"Ausencias: {esc(d.ausencias)}</div>" if d.ausencias else "")
-    if d.subtareas_huerfanas:
-        aus += _aviso_huerfanas(d.subtareas_huerfanas)
+    huerfanas = getattr(d, "subtareas_huerfanas", None)
+    if huerfanas:
+        aus += _aviso_huerfanas(huerfanas)
     return (
         f'<div class="sx-panel"><div class="sx-panel-h"><div class="who">{avatar(dev, grande=True)}'
         f'<div><div class="n">{esc(nombre(dev))}</div><div class="r">{esc(d.desc)}</div></div></div>'
