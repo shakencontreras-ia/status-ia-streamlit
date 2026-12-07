@@ -32,10 +32,25 @@ _MESES_ESTIMADOS = 3
 
 
 @dataclass
+class Subtarea:
+    """Subtarea de un producto: viene del status.md o fue agregada desde la app."""
+
+    texto: str
+    hecha: bool = False
+    responsable: str = ""
+    fecha: str = ""  # AAAA-MM-DD o ""
+    origen: str = "status"  # "status" (solo lectura) | "app" (editable)
+    id: str = ""
+
+
+@dataclass
 class Desarrollador:
     desc: str
     ausencias: str
     tabla: pd.DataFrame
+    subtareas: dict[str, list[Subtarea]] = field(default_factory=dict)  # producto → subtareas
+    # subtareas cuyo producto no está en la tabla (nombre mal escrito): se avisan, no se pierden
+    subtareas_huerfanas: dict[str, list[Subtarea]] = field(default_factory=dict)
 
 
 @dataclass
@@ -117,15 +132,81 @@ def pct(valor: object) -> int:
     return int(m.group()) if m else 0
 
 
+# Subtareas: bloque opcional "#### Subtareas" al final de la sección de cada desarrollador.
+#   #### Subtareas
+#
+#   - **Nombre del producto**
+#     - [x] Subtarea hecha
+#     - [ ] Subtarea pendiente
+_BLOQUE_SUBTAREAS = re.compile(r"^####\s+subtareas\s*$", re.IGNORECASE)
+_PRODUCTO_SUB = re.compile(r"^\s*[-*+]\s+\*\*(.+?)\*\*\s*:?\s*$")
+_SUBTAREA = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
+SIN_PRODUCTO = "(sin producto)"
+
+
+def _clave_producto(nombre: str) -> str:
+    return " ".join(nombre.split()).casefold()
+
+
+def _extraer_subtareas(cuerpo: str) -> tuple[str, list[tuple[str, Subtarea]]]:
+    """Separa el bloque "#### Subtareas" del resto del cuerpo de un desarrollador.
+
+    Devuelve (cuerpo sin el bloque, [(nombre del producto tal como se escribió, subtarea)]).
+    """
+    resto: list[str] = []
+    subs: list[tuple[str, Subtarea]] = []
+    en_bloque, producto = False, SIN_PRODUCTO
+    for linea in cuerpo.splitlines():
+        if linea.startswith("#"):
+            en_bloque = bool(_BLOQUE_SUBTAREAS.match(linea.strip()))
+            producto = SIN_PRODUCTO
+            if not en_bloque:
+                resto.append(linea)
+            continue
+        if not en_bloque:
+            resto.append(linea)
+            continue
+        if m := _PRODUCTO_SUB.match(linea):
+            producto = m.group(1).strip()
+        elif m := _SUBTAREA.match(linea):
+            if m.group(2).strip():
+                subs.append((producto, Subtarea(texto=m.group(2).strip(),
+                                                hecha=m.group(1).lower() == "x")))
+    return "\n".join(resto), subs
+
+
+def _asignar_subtareas(
+    tabla_: pd.DataFrame, subs: list[tuple[str, Subtarea]]
+) -> tuple[dict[str, list[Subtarea]], dict[str, list[Subtarea]]]:
+    """Reparte las subtareas entre los productos de la tabla (sin distinguir mayúsculas).
+
+    Devuelve (por producto de la tabla, de productos que no existen en la tabla).
+    """
+    reales = {}
+    if not tabla_.empty and "Producto" in tabla_:
+        for nombre in tabla_["Producto"]:
+            reales.setdefault(_clave_producto(nombre), nombre)
+    ok: dict[str, list[Subtarea]] = {}
+    huerfanas: dict[str, list[Subtarea]] = {}
+    for nombre, sub in subs:
+        real = reales.get(_clave_producto(nombre))
+        (ok if real else huerfanas).setdefault(real or nombre, []).append(sub)
+    return ok, huerfanas
+
+
 def parse(md: str) -> StatusIA:
     g = re.search(r"^Generado:\s*(.+)$", md, re.MULTILINE)
     h2 = secciones(md, 2)
     detalle: dict[str, Desarrollador] = {}
     for dev, cuerpo in secciones(h2.get("Detalle por desarrollador", ""), 3).items():
+        cuerpo, bloque = _extraer_subtareas(cuerpo)
         lineas = [x for x in cuerpo.splitlines() if x.strip() and not x.startswith("|")]
         aus = next((x.split(":", 1)[1].strip() for x in lineas if x.startswith("Ausencias:")), "")
         desc = " ".join(x for x in lineas if not x.startswith("Ausencias:"))
-        detalle[dev] = Desarrollador(desc=desc, ausencias=aus, tabla=tabla(cuerpo))
+        t = tabla(cuerpo)
+        subs, huerfanas = _asignar_subtareas(t, bloque)
+        detalle[dev] = Desarrollador(desc=desc, ausencias=aus, tabla=t, subtareas=subs,
+                                     subtareas_huerfanas=huerfanas)
     cap = h2.get("Capacidad", "")
     return StatusIA(
         generado=g.group(1).strip() if g else "—",

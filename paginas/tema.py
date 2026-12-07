@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 import zlib
-from datetime import datetime
+from datetime import date, datetime
 
 import plotly.graph_objects as go
 import plotly.io as pio
@@ -322,6 +322,34 @@ CSS = f"""
     .sx-signals {{ grid-template-columns: repeat(2, 1fr); }}
   }}
 
+  /* subtareas por producto */
+  .sx-pw {{ border-bottom: 1px solid #f0f2f7; }}
+  .sx-pw:last-child {{ border-bottom: none; }}
+  .sx-pw > .sx-prod {{ border-bottom: none; padding-bottom: .4rem; }}
+  .sx-subs {{ padding: 0 1.1rem .75rem; }}
+  .sx-subs > summary {{ list-style: none; cursor: pointer; user-select: none; display: inline-flex;
+    align-items: center; gap: .5rem; padding: 3px 11px 3px 5px; border-radius: 999px;
+    font-size: .74rem; font-weight: 700; color: {ACCENT}; background: #eef2ff;
+    border: 1px solid #e0e7ff; }}
+  .sx-subs > summary::-webkit-details-marker {{ display: none }}
+  .sx-subs > summary:hover {{ background: #e0e7ff; }}
+  .sx-subs > summary .sx-ic {{ font-size: 1.05rem; transition: transform .15s; }}
+  .sx-subs[open] > summary .sx-ic {{ transform: rotate(90deg); }}
+  .sx-subs > summary b {{ font-variant-numeric: tabular-nums; color: {INK}; }}
+  .sx-subs .sx-bar {{ width: 54px; height: 5px; }}
+  .sx-sublist {{ list-style: none; margin: .55rem 0 0 .6rem; padding: 0 0 0 1rem;
+    border-left: 2px solid #e0e7ff; display: flex; flex-direction: column; gap: .35rem; }}
+  .sx-sub {{ display: flex; align-items: center; gap: .55rem; font-size: .83rem; color: {INK_SOFT}; }}
+  .sx-sub .ck {{ width: 17px; height: 17px; border-radius: 6px; border: 1.5px solid #c7d2fe;
+    background: #fff; display: grid; place-items: center; flex: none; color: #fff; }}
+  .sx-sub .ck .sx-ic {{ font-size: .85rem; font-weight: 700; }}
+  .sx-sub.ok .ck {{ border-color: transparent;
+    background: linear-gradient(135deg, {ACCENT}, {ACCENT_2}); }}
+  .sx-sub.ok .t {{ color: #94a3b8; text-decoration: line-through; }}
+  .sx-sub .m {{ margin-left: auto; display: flex; align-items: center; gap: .4rem; flex: none; }}
+  .sx-dev .sx-sbar {{ display: flex; align-items: center; gap: .6rem; }}
+  .sx-dev .sx-sbar .sx-bar {{ flex: 1; width: auto; }}
+
   /* lista de entregas */
   .sx-dl {{ display: flex; align-items: center; gap: .9rem; padding: .7rem 0;
     border-bottom: 1px solid #f0f2f7; }}
@@ -599,7 +627,8 @@ def slots(activos: int, cupo: int, color: str) -> str:
     return f'<div class="sx-slots" style="--c:{color}">{"".join(celdas)}</div>'
 
 
-def tarjeta_persona(fila: dict, ausencias: str = "") -> str:
+def tarjeta_persona(fila: dict, ausencias: str = "",
+                    subtareas_persona: tuple[int, int] | None = None) -> str:
     """Tarjeta de una persona del panorama de capacidad (fila de equipo._panorama)."""
     carga = fila["Carga"]
     color = CARGA_COLOR.get(carga, ACCENT)
@@ -617,11 +646,56 @@ def tarjeta_persona(fila: dict, ausencias: str = "") -> str:
         f'<div class="r">{esc(fila.get("Rol", ""))}</div></div>{tag(carga, color)}</div>'
         f'<div class="sx-cap"><div class="l"><span>Capacidad · <b>{activos}/{cupo} activos</b></span>'
         f'<span>{lib}</span></div>{slots(activos, cupo, barra_color)}</div>{aus}'
+        f'{progreso_subtareas(*subtareas_persona) if subtareas_persona else ""}'
         f'<div class="f">{anillo(fila["Avance medio"], ACCENT)}'
         f'<div class="sx-mini"><div><b>{int(fila["Productos"])}</b><span>Productos</span></div>'
         f'<div><b class="{"warn" if bloq else ""}">{bloq}</b><span>Bloqueados</span></div>'
         f'<div><b>{int(fila["En QA/Testing"])}</b><span>QA/Testing</span></div>'
         f'<div><b>{int(fila["En producción"])}</b><span>Producción</span></div></div></div></div>'
+    )
+
+
+def subtareas(subs: list, *, hoy: date | None = None) -> str:
+    """Bloque desplegable con las subtareas de un producto (vacío si no hay ninguna)."""
+    if not subs:
+        return ""
+    hoy = hoy or date.today()
+    hechas = sum(1 for s in subs if s.hecha)
+    color = "#16a34a" if hechas == len(subs) else ACCENT
+    items = []
+    for s in subs:
+        meta = []
+        if s.responsable:
+            meta.append(tag(f"@{s.responsable}", ACCENT_2))
+        if s.fecha:
+            vencida = not s.hecha and s.fecha < hoy.isoformat()
+            meta.append(tag(s.fecha, "#dc2626" if vencida else "#64748b"))
+        items.append(
+            f'<li class="sx-sub{" ok" if s.hecha else ""}"><span class="ck">'
+            f'{icono("check") if s.hecha else ""}</span><span class="t">{esc(s.texto)}</span>'
+            f'<span class="m">{"".join(meta)}</span></li>'
+        )
+    return (
+        f'<details class="sx-subs"><summary>{icono("chevron_right")}Subtareas '
+        f'<b>{hechas}/{len(subs)}</b>{barra(round(hechas / len(subs) * 100), color)}</summary>'
+        f'<ul class="sx-sublist">{"".join(items)}</ul></details>'
+    )
+
+
+def producto_con_subtareas(fila: str, subs: list) -> str:
+    """La fila de un producto; con subtareas, la fila más su bloque desplegable."""
+    return f'<div class="sx-pw">{fila}{subtareas(subs)}</div>' if subs else fila
+
+
+def progreso_subtareas(hechas: int, total: int) -> str:
+    """Resumen de subtareas para la tarjeta de una persona (vacío si no tiene ninguna)."""
+    if not total:
+        return ""
+    color = "#16a34a" if hechas == total else ACCENT
+    return (
+        f'<div class="sx-cap"><div class="l"><span>Subtareas · <b>{hechas}/{total}</b></span>'
+        f'<span>{round(hechas / total * 100)}%</span></div>'
+        f'<div class="sx-sbar">{barra(round(hechas / total * 100), color)}</div></div>'
     )
 
 

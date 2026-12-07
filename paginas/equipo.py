@@ -12,7 +12,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import status_ia
-from paginas import avance_id, tema
+import subtareas
+from paginas import avance_id, subtareas_ui, tema
 from paginas.status_ia import _parse, _panel_persona
 from paginas.tema import ACCENT, ACCENT_2, ACCENT_3, CARGA_COLOR, hero, kpi, nombre_persona
 from status_ia import StatusIA, pct
@@ -48,9 +49,11 @@ def _panorama(status: StatusIA) -> pd.DataFrame:
 def tarjetas(status: StatusIA, df: pd.DataFrame) -> None:
     orden = {"Sobre cupo": 0, "Al límite": 1, "Con capacidad": 2}
     filas = sorted(df.to_dict("records"), key=lambda f: orden.get(f["Carga"], 3))
+    subs = subtareas_ui.fusionadas(status)
     tema.personas([
         tema.tarjeta_persona(f, status.detalle[f["Desarrollador"]].ausencias
-                             if f["Desarrollador"] in status.detalle else "")
+                             if f["Desarrollador"] in status.detalle else "",
+                             subtareas.conteo_total(subs.get(f["Desarrollador"], {})))
         for f in filas
     ])
 
@@ -132,7 +135,9 @@ def _detalle_persona(status: StatusIA, df: pd.DataFrame) -> None:
     if dev is None or dev.tabla.empty:
         return
     tabla = dev.tabla.assign(Avance=dev.tabla["Avance"].map(pct))
-    st.html(_panel_persona(persona, dev, tabla, fila.to_dict() | {"Desarrollador": persona}))
+    subs = subtareas_ui.fusionadas(status).get(persona)
+    st.html(_panel_persona(persona, dev, tabla, fila.to_dict() | {"Desarrollador": persona}, subs))
+    subtareas_ui.gestor(status, dev=persona, key="eq")
 
 
 def _actividad_github() -> None:
