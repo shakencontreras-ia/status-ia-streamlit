@@ -69,6 +69,12 @@ def panel_carga() -> None:
                 st.error("No parece un status.md del portafolio (falta 'Generado:').")
                 return
             status_ia.guardar(texto)
+            try:
+                import pm_ui
+
+                pm_ui.sincronizar_status_en_almacen(_parse(texto), actor="Admin (carga status.md)")
+            except Exception:
+                pass
             st.rerun()
 
 
@@ -321,9 +327,7 @@ def _panel_persona(dev: str, d: status_ia.Desarrollador, t: pd.DataFrame,
 
 
 def _detalle(status: StatusIA, devs: list[str], est: list[str], txt: str) -> None:
-    from paginas import equipo  # import local: equipo importa este módulo
-
-    pan = equipo._panorama(status)
+    pan = status_ia.panorama_capacidad(status)
     caps = {r["Desarrollador"]: r for r in pan.to_dict("records")} if not pan.empty else {}
     paneles = []
     subs = subtareas_ui.fusionadas(status)
@@ -340,12 +344,18 @@ def _detalle(status: StatusIA, devs: list[str], est: list[str], txt: str) -> Non
     else:
         st.html("".join(paneles))
     subtareas_ui.gestor(status, key="sia")
+    try:
+        import pm_ui
+
+        pm_ui.widget_ir_a_ficha(status, key="sia_fp")
+    except Exception:
+        pass
 
 
 def _capacidad(status: StatusIA) -> None:
-    from paginas import equipo  # import local: equipo importa este módulo
+    from paginas import equipo  # import local solo para widgets de gráficos de equipo
 
-    df = equipo._panorama(status)
+    df = status_ia.panorama_capacidad(status)
     if df.empty:
         st.caption("El status.md no trae la sección de Capacidad.")
         return
