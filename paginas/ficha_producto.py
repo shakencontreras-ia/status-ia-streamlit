@@ -13,7 +13,7 @@ import pm_modelo
 import pm_permisos
 import pm_servicio
 import pm_ui
-from paginas import tema
+from paginas import actualizar_status, tema
 from paginas.tema import ACCENT, ACCENT_2, ACCENT_3, TONOS, hero, kpi, nombre_persona
 from status_ia import ESTADO_COLOR
 
@@ -25,18 +25,25 @@ def _msg_resultado(ok: bool, msg: str) -> None:
         st.error(msg, icon=":material/error:")
 
 
+_NOTA_ADMIN = (
+    "Aprobar o rechazar requiere la **Clave de administrador** (`ADMIN_PASSWORD`); "
+    "la clave de equipo no alcanza para aprobaciones."
+)
+
+
 def _aviso_permiso(requiere_admin: bool = False) -> bool:
     if requiere_admin and not pm_ui.puede_escribir_admin():
         st.info(
-            "Solo lectura para aprobaciones: desbloquea el modo **Admin** en la barra lateral "
-            "(**Sesión PM** con `ADMIN_PASSWORD`) para aprobar o cambiar gobernanza.",
+            "Esta acción requiere la **Clave de administrador** (`ADMIN_PASSWORD`): abre "
+            "**Sesión PM** en la barra lateral y entra con el nivel Administrador.",
             icon=":material/lock:",
         )
         return False
     if not requiere_admin and not pm_ui.puede_escribir_equipo():
         st.info(
-            "Modo solo lectura: desbloquea la **Sesión PM** en la barra lateral con tu nombre y "
-            "`TEAM_PASSWORD` (o `ADMIN_PASSWORD`) para registrar cambios.",
+            "Modo solo lectura: ingresa tu nombre y la **Clave de equipo** (`TEAM_PASSWORD`) en "
+            "**Sesión PM** (barra lateral) para registrar cambios. "
+            "No necesitas la clave de administrador.",
             icon=":material/lock:",
         )
         return False
@@ -157,6 +164,7 @@ def _render_resumen(datos: dict, prod: dict, status, pid: str) -> None:
             "Marcar producto entregado",
             type="primary",
             disabled=not (pm_ui.puede_escribir_admin() and prod.get("estado") != "Producción"),
+            help="Requiere la Clave de administrador (ADMIN_PASSWORD) y entregables aprobados.",
             key=f"fp_entregar_{pid}",
             width="stretch",
         ):
@@ -168,6 +176,14 @@ def _render_resumen(datos: dict, prod: dict, status, pid: str) -> None:
             _msg_resultado(ok, msg)
             if ok:
                 st.rerun()
+
+    with st.expander(
+        ":material/edit_note: Actualizar mi avance, estado, fechas y comentario (Clave de equipo)"
+    ):
+        if status is None:
+            st.info("Carga un status.md en **Status IA** para actualizar el avance de este producto.")
+        else:
+            actualizar_status.formulario(status, key=f"fp_{pid}", producto_id=pid)
 
     with st.expander(":material/edit: Completar o actualizar ficha general del producto"):
         if _aviso_permiso(False):
@@ -525,6 +541,8 @@ def _render_entregables(datos: dict, prod: dict, pid: str) -> None:
                 st.write(f"**Evidencia (archivo/URL):** `{d.get('evidencia_url')}`")
                 st.write(f"**Tarea relacionada:** `{d.get('tarea_id') or pm_modelo.PENDIENTE}`")
                 st.write(f"**Aprobador:** {d.get('aprobador')} · **Fecha aprobación:** {d.get('fecha_aprobacion')}")
+                if not pm_ui.puede_escribir_admin():
+                    st.caption(_NOTA_ADMIN)
                 c1, c2, c3 = st.columns(3)
                 if pm_ui.puede_escribir_equipo() and c1.button("Enviar a revisión", key=f"del_rev_{did}"):
                     ok, _, msg = pm_ui.ejecutar_cambio(
@@ -535,7 +553,7 @@ def _render_entregables(datos: dict, prod: dict, pid: str) -> None:
                     _msg_resultado(ok, msg)
                     if ok:
                         st.rerun()
-                if pm_ui.puede_escribir_admin() and c2.button("Aprobar (Admin)", type="primary", key=f"del_ok_{did}"):
+                if pm_ui.puede_escribir_admin() and c2.button("Aprobar (clave de administrador)", type="primary", key=f"del_ok_{did}"):
                     ok, _, msg = pm_ui.ejecutar_cambio(
                         lambda dt, did_=did: pm_servicio.validar_entregable(
                             dt, did_, "Aprobado", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -544,7 +562,7 @@ def _render_entregables(datos: dict, prod: dict, pid: str) -> None:
                     _msg_resultado(ok, msg)
                     if ok:
                         st.rerun()
-                if pm_ui.puede_escribir_admin() and c3.button("Rechazar (Admin)", key=f"del_rej_{did}"):
+                if pm_ui.puede_escribir_admin() and c3.button("Rechazar (clave de administrador)", key=f"del_rej_{did}"):
                     ok, _, msg = pm_ui.ejecutar_cambio(
                         lambda dt, did_=did: pm_servicio.validar_entregable(
                             dt, did_, "Rechazado", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -703,9 +721,11 @@ def _render_decisiones(datos: dict, prod: dict, pid: str) -> None:
                     )
                 st.markdown("**Historial inalterable de cambios y aprobación**")
                 st.dataframe(pd.DataFrame(dec.get("historial_inalterable") or []), hide_index=True, width="stretch")
+                if dec["estado"] == "Pendiente" and not pm_ui.puede_escribir_admin():
+                    st.caption(_NOTA_ADMIN)
                 if dec["estado"] == "Pendiente" and pm_ui.puede_escribir_admin():
                     c1, c2 = st.columns(2)
-                    if c1.button("Aprobar decisión (Admin)", type="primary", key=f"dec_ok_{did}"):
+                    if c1.button("Aprobar decisión (clave de administrador)", type="primary", key=f"dec_ok_{did}"):
                         ok, _, msg = pm_ui.ejecutar_cambio(
                             lambda dt, did_=did: pm_servicio.resolver_decision(
                                 dt, did_, "Aprobada", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -714,7 +734,7 @@ def _render_decisiones(datos: dict, prod: dict, pid: str) -> None:
                         _msg_resultado(ok, msg)
                         if ok:
                             st.rerun()
-                    if c2.button("Rechazar decisión (Admin)", key=f"dec_rej_{did}"):
+                    if c2.button("Rechazar decisión (clave de administrador)", key=f"dec_rej_{did}"):
                         ok, _, msg = pm_ui.ejecutar_cambio(
                             lambda dt, did_=did: pm_servicio.resolver_decision(
                                 dt, did_, "Rechazada", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -790,9 +810,11 @@ def _render_alcance(datos: dict, prod: dict, pid: str) -> None:
                     f"Técnico `{s['impacto_tecnico']}` · Funcional `{s['impacto_funcional']}`"
                 )
                 st.write(f"**Aprobador:** {s['aprobador']} · **Resolución:** {s['fecha_resolucion']}")
+                if s["estado"] in {"Solicitado", "En evaluación"} and not pm_ui.puede_escribir_admin():
+                    st.caption(_NOTA_ADMIN)
                 if s["estado"] in {"Solicitado", "En evaluación"} and pm_ui.puede_escribir_admin():
                     col1, col2 = st.columns(2)
-                    if col1.button("Aprobar e incorporar al alcance (Admin)", type="primary", key=f"scp_ok_{sid}"):
+                    if col1.button("Aprobar e incorporar al alcance (clave de administrador)", type="primary", key=f"scp_ok_{sid}"):
                         ok, _, msg = pm_ui.ejecutar_cambio(
                             lambda dt, sid_=sid: pm_servicio.resolver_cambio_alcance(
                                 dt, sid_, "Aprobado", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -801,7 +823,7 @@ def _render_alcance(datos: dict, prod: dict, pid: str) -> None:
                         _msg_resultado(ok, msg)
                         if ok:
                             st.rerun()
-                    if col2.button("Rechazar cambio (Admin)", key=f"scp_rej_{sid}"):
+                    if col2.button("Rechazar cambio (clave de administrador)", key=f"scp_rej_{sid}"):
                         ok, _, msg = pm_ui.ejecutar_cambio(
                             lambda dt, sid_=sid: pm_servicio.resolver_cambio_alcance(
                                 dt, sid_, "Rechazado", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -831,7 +853,7 @@ def _render_alcance(datos: dict, prod: dict, pid: str) -> None:
                 imp_f = c6.text_input("Impacto funcional")
                 n_tareas = st.text_input("Nuevas tareas sugeridas (separadas por coma)")
                 d_af = st.multiselect("Entregables afectados", dels_ids)
-                if st.form_submit_button("Registrar solicitud (requiere aprobación Admin)", type="primary"):
+                if st.form_submit_button("Registrar solicitud (requiere aprobación con clave de administrador)", type="primary"):
                     ok, _, msg = pm_ui.ejecutar_cambio(
                         lambda dt: pm_servicio.crear_cambio_alcance(
                             dt,
@@ -905,9 +927,11 @@ def _render_ux(datos: dict, prod: dict, pid: str) -> None:
                 st.write(f"**Evidencia antes:** `{u['evidencia_antes']}`")
                 st.write(f"**Evidencia después:** `{u['evidencia_despues']}`")
                 st.write(f"**Tarea relacionada:** `{u.get('tarea_id') or pm_modelo.PENDIENTE}` · **Aprobador:** {u['aprobador']}")
+                if u["estado"] in {"Borrador", "En revisión"} and not pm_ui.puede_escribir_admin():
+                    st.caption(_NOTA_ADMIN)
                 if u["estado"] in {"Borrador", "En revisión"} and pm_ui.puede_escribir_admin():
                     col1, col2 = st.columns(2)
-                    if col1.button("Aprobar diseño (Admin)", type="primary", key=f"ux_ok_{uid}"):
+                    if col1.button("Aprobar diseño (clave de administrador)", type="primary", key=f"ux_ok_{uid}"):
                         ok, _, msg = pm_ui.ejecutar_cambio(
                             lambda dt, uid_=uid: pm_servicio.resolver_cambio_ux(
                                 dt, uid_, "Aprobado", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -916,7 +940,7 @@ def _render_ux(datos: dict, prod: dict, pid: str) -> None:
                         _msg_resultado(ok, msg)
                         if ok:
                             st.rerun()
-                    if col2.button("Rechazar diseño (Admin)", key=f"ux_rej_{uid}"):
+                    if col2.button("Rechazar diseño (clave de administrador)", key=f"ux_rej_{uid}"):
                         ok, _, msg = pm_ui.ejecutar_cambio(
                             lambda dt, uid_=uid: pm_servicio.resolver_cambio_ux(
                                 dt, uid_, "Rechazado", actor=pm_ui.actor_actual(), rol=pm_ui.rol_actual()
@@ -1057,6 +1081,10 @@ def _render_releases(datos: dict, prod: dict, pid: str) -> None:
                 ver = c1.text_input("Versión", value="v1.0.0")
                 amb = c2.selectbox("Ambiente", pm_modelo.AMBIENTES_RELEASE)
                 est = c3.selectbox("Estado", pm_modelo.ESTADOS_RELEASE)
+                st.caption(
+                    "Desplegar a **Producción** requiere la Clave de administrador (`ADMIN_PASSWORD`); "
+                    "el resto de ambientes y estados, la clave de equipo."
+                )
                 resp = st.text_input("Responsable del despliegue", value=nombre_persona(prod.get("responsable_principal", "")))
                 c4, c5, c6 = st.columns(3)
                 prs_s = c4.multiselect("PRs incluidos", prs_ids)

@@ -19,8 +19,11 @@ Tablero del status del equipo Producto IA. El código vive en un repo **privado*
 4. Comparte el enlace `*.streamlit.app` (en *Share* puedes limitarlo a correos concretos).
 
 ## Actualizar el status
-Portafolio → **⤓ status.md** → en la app, barra lateral **⤒ Cargar status.md** → contraseña → **Publicar**.
+Portafolio → **⤓ status.md** → en la app, barra lateral **⤒ Cargar status.md** → **Clave de administrador** → **Publicar**.
 Si la app se reinició o se durmió (días sin visitas), vuelve a cargarlo.
+
+## Actualizaciones de los desarrolladores (sin clave de administrador)
+Con la **Clave de equipo** (`TEAM_PASSWORD`) cada desarrollador actualiza avance, estado, fechas y último comentario de sus productos desde **Status IA**, **Equipo** o **Ficha de Producto → Resumen** (*Actualizar mis productos*). Se guarda en `data/portafolio_pm.json` (rama `subtareas-data`) como una capa que se superpone al `status.md`: un `status.md` nuevo no la pisa salvo que ese campo haya cambiado en el `status.md`. Detalle y tabla de claves por acción en [`docs/manual_de_uso.md`](docs/manual_de_uso.md#3-claves-desbloqueo-de-edición-y-trazabilidad-quién--cuándo--qué). Las fechas relativas usan la hora de El Salvador.
 
 ## Subtareas por producto
 Cada producto puede tener subtareas (opcionales). Hay dos formas de crearlas y se muestran juntas, con `hechas/total` y una barra de progreso, en **Status IA → Detalle por desarrollador**, en **Equipo** (detalle por persona y resumen en la tarjeta) únicamente si el producto las tiene.
@@ -39,14 +42,14 @@ Cada producto puede tener subtareas (opcionales). Hay dos formas de crearlas y s
 
 El nombre en negrita debe coincidir con el de la tabla (sin importar mayúsculas ni espacios de más); `[x]` = hecha, `[ ]` = pendiente. Si un nombre no existe en la tabla, el panel del desarrollador lo avisa en lugar de fallar. En `ejemplos/` hay un `plantilla_status.md` mínimo, un `ejemplo_con_subtareas.md` y un `ejemplo_sin_subtareas.md` (también se descarga la plantilla desde la barra lateral).
 
-**2. Desde la app.** En **Status IA** y **Equipo**, expander **Agregar o marcar subtareas** (pide la contraseña del equipo): agregar, marcar como hecha y borrar. Se guardan en `data/subtareas.json` dentro de este repo, en la rama `subtareas-data` (rama aparte para que guardar no reinicie la app), y sobreviven a reinicios y a nuevas cargas del `status.md`.
+**2. Desde la app.** En **Status IA** y **Equipo**, expander **Agregar o marcar subtareas** (pide la **Clave de equipo**, `TEAM_PASSWORD`): agregar, marcar como hecha y borrar. Se guardan en `data/subtareas.json` dentro de este repo, en la rama `subtareas-data` (rama aparte para que guardar no reinicie la app), y sobreviven a reinicios y a nuevas cargas del `status.md`.
 
 **Descargas** (barra lateral, sin contraseña): *Descargar status.md actual* trae el archivo cargado con las subtareas de la app escritas en sus bloques `#### Subtareas` (para editarlo y volver a cargarlo sin perder nada; al volver a cargarlo no se duplican), y *Descargar plantilla*.
 
 ### Secretos (Streamlit Cloud → Settings → Secrets)
 ```toml
-ADMIN_PASSWORD = "..."          # ya existente: cargar status.md y aprobaciones PM (Admin)
-TEAM_PASSWORD  = "..."          # ya existente: subtareas y edición operativa PM (Equipo)
+ADMIN_PASSWORD = "..."          # clave de administrador: SOLO publicar status.md, aprobaciones, Producción y workflow
+TEAM_PASSWORD  = "..."          # clave de equipo: todo el trabajo de los desarrolladores (avance, estado, fechas, comentario, tareas, PRs, QA...). Si falta, la app avisa; no se usa ADMIN_PASSWORD como respaldo
 GITHUB_TOKEN   = "github_pat_..." # ya existente: guardar subtareas y portafolio PM en rama subtareas-data
 # Opcionales para sincronización con GitLab:
 # GITLAB_TOKEN = "glpat-..."

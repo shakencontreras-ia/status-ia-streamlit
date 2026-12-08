@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import status_ia
+import pm_modelo
 from status_ia import ESTADO_COLOR
 from paginas import tema
 from paginas.tema import ACCENT, ACCENT_2, ACCENT_3, hero, kpi, nombre_persona
@@ -86,7 +87,7 @@ def render() -> None:
     rm, sin_fechas = status_ia.roadmap(status)
     rm = filtrar(rm, devs, est, txt)
     sf = filtrar(sin_fechas, devs, est, txt)
-    hoy = pd.Timestamp.today().normalize()
+    hoy = pd.Timestamp(pm_modelo.hoy_local())
 
     with cabecera:
         hero("Roadmap", "Fechas de desarrollo y QA por producto", status.generado,

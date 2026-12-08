@@ -1,12 +1,15 @@
 """Status IA: tablero del status.md del portafolio (equipo Producto IA).
 
-El status.md se sube desde la barra lateral, protegido con contraseña
-(ADMIN_PASSWORD en secrets de Streamlit o STATUS_IA_PASSWORD en el entorno).
+El status.md se sube desde la barra lateral, protegido con la clave de administrador
+(ADMIN_PASSWORD en secrets de Streamlit o STATUS_IA_PASSWORD en el entorno). Los desarrolladores
+actualizan avance, estado, fechas y comentario de sus productos con la clave de equipo
+(TEAM_PASSWORD); esas actualizaciones se superponen al status.md (ver pm_actualizaciones.py).
 """
 
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import re
 
@@ -20,6 +23,9 @@ from paginas.tema import (
     ACCENT, ACCENT_2, ACCENT_3, TONOS, anillo, avatar, barra, esc, hero, kpi, panel_salud, tag,
     tarjeta,
 )
+
+
+_log = logging.getLogger(__name__)
 
 
 # ---------- carga ----------
@@ -41,12 +47,24 @@ def _parse(texto: str) -> StatusIA:
     return status
 
 
+def parse_efectivo(texto: str) -> StatusIA:
+    """status.md → StatusIA con las actualizaciones de desarrolladores (clave de equipo) aplicadas."""
+    status = _parse(texto)
+    try:
+        import pm_ui
+
+        return pm_ui.aplicar_actualizaciones(status)
+    except Exception:
+        _log.exception("No se pudieron aplicar las actualizaciones del equipo al status.md")
+        return status
+
+
 def _password() -> str:
     try:
         clave = str(st.secrets.get("ADMIN_PASSWORD", "") or "")
     except Exception:  # sin secrets.toml
         clave = ""
-    return clave or os.environ.get("STATUS_IA_PASSWORD", "")
+    return clave or os.environ.get("ADMIN_PASSWORD", "") or os.environ.get("STATUS_IA_PASSWORD", "")
 
 
 def panel_carga() -> None:
@@ -54,15 +72,19 @@ def panel_carga() -> None:
     with st.sidebar.expander(":material/upload: Cargar status.md", expanded=not status_ia.cargar()):
         clave = _password()
         if not clave:
-            st.warning("Falta ADMIN_PASSWORD en los secrets de la app.")
+            st.warning("Falta ADMIN_PASSWORD (clave de administrador) en los secrets de la app.")
             return
-        pwd = st.text_input("Contraseña", type="password", key="sia_pwd")
+        st.caption(
+            "Solo el administrador publica un status.md completo. Para actualizar tus productos "
+            "usa **Actualizar mis productos** con la clave de equipo."
+        )
+        pwd = st.text_input("Clave de administrador", type="password", key="sia_pwd")
         archivo = st.file_uploader("status.md del portafolio", type=["md"], key="sia_up")
         if st.button("Publicar", type="primary", width="stretch", disabled=archivo is None):
             if archivo is None:
                 return
             if not hmac.compare_digest(pwd.encode(), clave.encode()):
-                st.error("Contraseña incorrecta.")
+                st.error("Clave de administrador incorrecta.")
                 return
             texto = archivo.getvalue().decode("utf-8", errors="replace")
             if not status_ia.es_status(texto):
@@ -74,14 +96,27 @@ def panel_carga() -> None:
 
                 pm_ui.sincronizar_status_en_almacen(_parse(texto), actor="Admin (carga status.md)")
             except Exception:
-                pass
+                _log.exception("Falló la sincronización del status.md con el portafolio PM")
+                st.session_state["sia_sync_aviso"] = (
+                    "El status.md se cargó, pero no se pudo sincronizar con el almacén durable del "
+                    "portafolio PM. Revisa GITHUB_TOKEN y vuelve a publicarlo."
+                )
             st.rerun()
 
 
 def status_actual() -> StatusIA | None:
     """Muestra el panel de carga y devuelve el status publicado (o None)."""
     panel_carga()
+    try:
+        import pm_ui
+
+        pm_ui.panel_acceso_pm("sia_auth", en_sidebar=True)
+    except Exception:
+        _log.exception("No se pudo mostrar la sesión PM")
     subtareas_ui.ayuda_sidebar()
+    aviso = st.session_state.pop("sia_sync_aviso", "")
+    if aviso:
+        st.warning(aviso, icon=":material/warning:")
     texto = status_ia.cargar()
     if not texto:
         subtareas_ui.descargas_sidebar("", None)
@@ -91,7 +126,7 @@ def status_actual() -> StatusIA | None:
             icon=":material/info:",
         )
         return None
-    status = _parse(texto)
+    status = parse_efectivo(texto)
     tema.registrar_personas(list(status.detalle))
     subtareas_ui.descargas_sidebar(texto, status)
     return status
@@ -343,6 +378,13 @@ def _detalle(status: StatusIA, devs: list[str], est: list[str], txt: str) -> Non
         st.caption("Ningún producto coincide con los filtros.")
     else:
         st.html("".join(paneles))
+    try:
+        from paginas import actualizar_status
+
+        actualizar_status.formulario(status, key="sia")
+    except Exception:
+        _log.exception("Falló el formulario de actualización de productos")
+        st.caption(":material/error: No se pudo mostrar el formulario de actualización.")
     subtareas_ui.gestor(status, key="sia")
     try:
         import pm_ui

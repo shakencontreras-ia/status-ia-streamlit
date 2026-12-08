@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, fields
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 VERSION_PM = 1
+ZONA_HORARIA = "America/El_Salvador"
 PENDIENTE = "Pendiente de completar"
 
 PREFIJOS_ID: dict[str, str] = {
@@ -127,8 +128,28 @@ def ahora_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def zona_horaria() -> tzinfo:
+    """America/El_Salvador (UTC-6, sin horario de verano); respaldo fijo si falta la base tz."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(ZONA_HORARIA)
+    except Exception:
+        return timezone(timedelta(hours=-6), "CST")
+
+
+def ahora_local() -> datetime:
+    """Fecha y hora actuales en El Salvador (el servidor de Streamlit Cloud corre en UTC)."""
+    return datetime.now(zona_horaria())
+
+
+def hoy_local() -> date:
+    """Fecha de hoy en El Salvador: base de toda fecha relativa (hoy, ayer, vencido, retraso)."""
+    return ahora_local().date()
+
+
 def hoy_iso() -> str:
-    return date.today().isoformat()
+    return hoy_local().isoformat()
 
 
 def clave_normalizada(texto: str) -> str:
@@ -179,6 +200,7 @@ def datos_vacios() -> dict[str, Any]:
         "releases": {},
         "auditoria": [],
         "ultima_migracion": {},
+        "actualizaciones_dev": {},
     }
 
 
@@ -211,6 +233,8 @@ def normalizar_datos(crudo: object) -> dict[str, Any]:
             wf["transiciones_tarea"] = {k: list(v) for k, v in TRANSICIONES_TAREA_DEFECTO.items()}
     if not isinstance(out.get("ultima_migracion"), dict):
         out["ultima_migracion"] = {}
+    if not isinstance(out.get("actualizaciones_dev"), dict):
+        out["actualizaciones_dev"] = {}
     return out
 
 
@@ -341,7 +365,7 @@ def avance_planificado_producto(
         return None
     ini = date.fromisoformat(ini_s)
     fin = date.fromisoformat(fin_s)
-    ref = hoy or date.today()
+    ref = hoy or hoy_local()
     if ref <= ini:
         return 0
     if ref >= fin:
@@ -368,7 +392,7 @@ def dias_retraso_producto(
     hoy: date | None = None,
 ) -> int:
     """Retorna >0 si el producto o alguna tarea no cerrada tiene fecha vencida."""
-    ref = hoy or date.today()
+    ref = hoy or hoy_local()
     retraso = 0
     estado_p = str(producto.get("estado") or "")
     fin_p = str(producto.get("fecha_fin") or "")
@@ -421,7 +445,7 @@ def resumen_ejecutivo(
     hoy: date | None = None,
 ) -> dict[str, Any]:
     """Calcula todas las métricas e inventarios del Dashboard Ejecutivo con filtros combinados."""
-    ref = hoy or date.today()
+    ref = hoy or hoy_local()
     productos = list(datos.get("productos", {}).values())
     dev_set = {clave_normalizada(d) for d in (desarrolladores or [])}
     resp_set = {clave_normalizada(r) for r in (responsables or [])}

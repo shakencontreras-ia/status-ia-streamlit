@@ -1,4 +1,10 @@
-"""Control de acceso (ADMIN_PASSWORD / TEAM_PASSWORD), configuración de almacén y auditoría."""
+"""Control de acceso (ADMIN_PASSWORD / TEAM_PASSWORD), configuración de almacén y auditoría.
+
+Dos claves independientes:
+- **Clave de equipo** (`TEAM_PASSWORD`): todo el trabajo habitual de los desarrolladores.
+- **Clave de administrador** (`ADMIN_PASSWORD`): publicar `status.md`, aprobaciones, paso a
+  Producción y configuración del workflow. Nunca se usa como respaldo de la clave de equipo.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +22,14 @@ RUTA_PM_POR_DEFECTO = "data/portafolio_pm.json"
 ROL_LECTURA = "Lectura"
 ROL_EQUIPO = "Equipo"
 ROL_ADMIN = "Admin"
+
+NOMBRE_CLAVE_EQUIPO = "Clave de equipo"
+NOMBRE_CLAVE_ADMIN = "Clave de administrador"
+AVISO_FALTA_TEAM_PASSWORD = (
+    "Falta el secreto **TEAM_PASSWORD** en Streamlit Secrets: sin él los desarrolladores no "
+    "pueden editar. El administrador debe configurarlo (Settings → Secrets). La clave de "
+    "administrador no se usa como respaldo para tareas de desarrollo."
+)
 
 
 @dataclass(frozen=True)
@@ -36,7 +50,7 @@ class ConfigPM:
 
     @property
     def puede_editar_equipo(self) -> bool:
-        return self.almacen_listo and bool(self.team_password or self.admin_password)
+        return self.almacen_listo and bool(self.team_password)
 
     @property
     def puede_editar_admin(self) -> bool:
@@ -95,7 +109,9 @@ def verificar_credencial(cfg: ConfigPM, rol_objetivo: str, password: str) -> str
 
     Reglas:
     - `Admin` acepta exclusivamente `ADMIN_PASSWORD`.
-    - `Equipo` acepta `TEAM_PASSWORD` (rol `Equipo`) o `ADMIN_PASSWORD` (rol `Admin`).
+    - `Equipo` acepta exclusivamente `TEAM_PASSWORD`: la clave de administrador no es un
+      respaldo para las acciones de desarrollo (quien administra entra con el nivel Admin,
+      que ya incluye todas las acciones de equipo).
     """
     pwd = (password or "").encode("utf-8")
     if not pwd:
@@ -105,8 +121,6 @@ def verificar_credencial(cfg: ConfigPM, rol_objetivo: str, password: str) -> str
             return ROL_ADMIN
         return None
     if rol_objetivo == ROL_EQUIPO:
-        if cfg.admin_password and hmac.compare_digest(pwd, cfg.admin_password.encode("utf-8")):
-            return ROL_ADMIN
         if cfg.team_password and hmac.compare_digest(pwd, cfg.team_password.encode("utf-8")):
             return ROL_EQUIPO
         return None
@@ -120,11 +134,12 @@ def exigir_permiso(rol_actual: str, rol_requerido: str, actor: str) -> str:
         raise ErrorValidacion("Debes indicar quién realiza el cambio para el registro de auditoría.")
     if rol_requerido == ROL_ADMIN and rol_actual != ROL_ADMIN:
         raise ErrorPermiso(
-            "Esta acción requiere autorización de Administrador (ADMIN_PASSWORD)."
+            f"Esta acción requiere la {NOMBRE_CLAVE_ADMIN} (ADMIN_PASSWORD)."
         )
     if rol_requerido == ROL_EQUIPO and rol_actual not in {ROL_EQUIPO, ROL_ADMIN}:
         raise ErrorPermiso(
-            "Esta acción requiere desbloquear edición con contraseña del equipo o administrador."
+            f"Esta acción requiere la {NOMBRE_CLAVE_EQUIPO} (TEAM_PASSWORD): desbloquea la "
+            "Sesión PM con tu nombre."
         )
     return actor_limpio
 

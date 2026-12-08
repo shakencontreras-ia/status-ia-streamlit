@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 import streamlit as st
 
+import pm_actualizaciones
 import pm_migracion
 import pm_modelo
 import pm_permisos
@@ -68,7 +69,13 @@ def leer_snapshot() -> SnapshotPM:
     return snap
 
 
-def status_cargado() -> StatusIA | None:
+def aplicar_actualizaciones(status: StatusIA) -> StatusIA:
+    """Superpone al `status.md` las actualizaciones hechas por desarrolladores (clave de equipo)."""
+    return pm_actualizaciones.status_efectivo(status, leer_snapshot().datos)
+
+
+def status_cargado(*, efectivo: bool = True) -> StatusIA | None:
+    """`status.md` cargado. `efectivo=True` incluye las actualizaciones de desarrolladores."""
     texto = status_ia.cargar()
     if not texto:
         return None
@@ -76,6 +83,11 @@ def status_cargado() -> StatusIA | None:
 
     status = _parse(texto)
     tema.registrar_personas(list(status.detalle))
+    if efectivo:
+        try:
+            status = aplicar_actualizaciones(status)
+        except Exception:
+            _log.exception("No se pudieron aplicar las actualizaciones del equipo al status.md")
     return status
 
 
@@ -84,7 +96,9 @@ def cargar_datos_pm(status: StatusIA | None) -> tuple[dict[str, Any], SnapshotPM
     snap = leer_snapshot()
     datos = copy.deepcopy(snap.datos)
     if status is not None:
-        pm_migracion.migrar_desde_status(datos, status, registrar_audit=False)
+        pm_migracion.migrar_desde_status(
+            datos, pm_actualizaciones.status_efectivo(status, datos), registrar_audit=False
+        )
     return datos, snap
 
 
@@ -97,7 +111,7 @@ def sincronizar_status_en_almacen(status: StatusIA, *, actor: str = "Admin (carg
 
     def _op(datos: dict[str, Any]) -> None:
         resumen.update(
-            pm_migracion.migrar_desde_status(
+            pm_actualizaciones.migrar_con_actualizaciones(
                 datos,
                 status,
                 actor=actor,
@@ -127,12 +141,12 @@ def ejecutar_cambio(
             "en desarrollo local) en Secrets para guardar cambios.",
         )
 
-    status = status_cargado() if migrar_antes else None
+    status = status_cargado(efectivo=False) if migrar_antes else None
     resultado: dict[str, Any] = {"valor": None}
 
     def _transaccion(datos: dict[str, Any]) -> None:
         if status is not None:
-            pm_migracion.migrar_desde_status(
+            pm_actualizaciones.migrar_con_actualizaciones(
                 datos,
                 status,
                 actor=actor_actual() or "Migración automática",
@@ -227,8 +241,63 @@ def subtareas_legacy_producto(status: StatusIA | None, producto_nombre: str) -> 
     return salida
 
 
+_ETIQUETA_NIVEL = {
+    ROL_EQUIPO: f"Equipo (desarrolladores) · {pm_permisos.NOMBRE_CLAVE_EQUIPO}",
+    ROL_ADMIN: f"Administrador · {pm_permisos.NOMBRE_CLAVE_ADMIN}",
+}
+
+
+def formulario_desbloqueo(
+    cfg: pm_permisos.ConfigPM, key_prefix: str, *, solo_equipo: bool = False
+) -> None:
+    """Nombre + clave para abrir la sesión PM. Deja claro qué clave se pide en cada nivel.
+
+    `solo_equipo=True` (formularios de desarrollo) no ofrece la clave de administrador.
+    Si falta TEAM_PASSWORD avisa al administrador en lugar de pedir su clave como respaldo.
+    """
+    if not cfg.team_password:
+        st.warning(pm_permisos.AVISO_FALTA_TEAM_PASSWORD, icon=":material/warning:")
+    niveles = [n for n, hay in ((ROL_EQUIPO, cfg.team_password), (ROL_ADMIN, cfg.admin_password)) if hay]
+    if solo_equipo:
+        niveles = [n for n in niveles if n == ROL_EQUIPO]
+    if not niveles:
+        return
+    nivel = niveles[0]
+    if len(niveles) > 1:
+        nivel = st.radio(
+            "Nivel de acceso",
+            niveles,
+            format_func=_ETIQUETA_NIVEL.get,
+            key=f"{key_prefix}_nivel",
+        )
+    etiqueta_clave = (
+        pm_permisos.NOMBRE_CLAVE_EQUIPO if nivel == ROL_EQUIPO else pm_permisos.NOMBRE_CLAVE_ADMIN
+    )
+    with st.form(f"{key_prefix}_form", border=False):
+        nombre = st.text_input(
+            "Tu nombre (para auditoría)",
+            value=actor_actual(),
+            placeholder="Ej. Shaken Contreras",
+            key=f"{key_prefix}_nombre",
+        )
+        pwd = st.text_input(etiqueta_clave, type="password", key=f"{key_prefix}_pwd")
+        if st.form_submit_button(
+            f"Desbloquear con {etiqueta_clave.lower()}", type="primary", width="stretch"
+        ):
+            if not nombre.strip():
+                st.error("Ingresa tu nombre para registrar quién realiza los cambios.")
+            else:
+                concedido = pm_permisos.verificar_credencial(cfg, nivel, pwd)
+                if concedido is None:
+                    st.error(f"{etiqueta_clave} incorrecta.")
+                else:
+                    st.session_state["pm_rol"] = concedido
+                    st.session_state["pm_actor"] = " ".join(nombre.split())
+                    st.rerun()
+
+
 def panel_acceso_pm(key_prefix: str = "pm_auth", *, en_sidebar: bool = True) -> None:
-    """Control unificado para desbloquear edición Equipo/Admin con trazabilidad de quién edita."""
+    """Sesión PM: nombre (auditoría) + Clave de equipo (desarrolladores) o de administrador."""
     cfg = config()
     destino = st.sidebar if en_sidebar else st
     rol = rol_actual()
@@ -245,7 +314,8 @@ def panel_acceso_pm(key_prefix: str = "pm_auth", *, en_sidebar: bool = True) -> 
             return
         if not cfg.team_password and not cfg.admin_password:
             st.warning(
-                "Faltan **TEAM_PASSWORD** y **ADMIN_PASSWORD** en los secrets de la app.",
+                "Faltan **TEAM_PASSWORD** (clave de equipo) y **ADMIN_PASSWORD** (clave de "
+                "administrador) en los secrets de la app.",
                 icon=":material/warning:",
             )
             return
@@ -253,41 +323,49 @@ def panel_acceso_pm(key_prefix: str = "pm_auth", *, en_sidebar: bool = True) -> 
         if rol != ROL_LECTURA and actor:
             st.success(f"Edición activa como **{actor}** (rol **{rol}**).", icon=":material/check_circle:")
             if rol == ROL_EQUIPO:
-                st.caption("Las aprobaciones de entregables, decisiones, alcance, UX y producción requieren Admin.")
+                st.caption(
+                    f"Con la {pm_permisos.NOMBRE_CLAVE_EQUIPO} puedes actualizar tus productos, tareas, "
+                    f"evidencias, PRs y QA. Las aprobaciones, el paso a Producción y la carga del "
+                    f"status.md piden la {pm_permisos.NOMBRE_CLAVE_ADMIN}."
+                )
             if st.button("Cerrar sesión PM", key=f"{key_prefix}_salir", width="stretch"):
                 st.session_state["pm_rol"] = ROL_LECTURA
                 st.session_state.pop("pm_actor", None)
                 st.rerun()
             if rol == ROL_ADMIN:
                 return
+            st.caption("¿Eres administrador? Entra con tu clave de administrador:")
 
-        with st.form(f"{key_prefix}_form", border=False):
-            nombre = st.text_input(
-                "Tu nombre (para auditoría)",
-                value=actor,
-                placeholder="Ej. Shaken Contreras",
-                key=f"{key_prefix}_nombre",
-            )
-            opciones_rol = []
-            if cfg.team_password or cfg.admin_password:
-                opciones_rol.append(ROL_EQUIPO)
-            if cfg.admin_password:
-                opciones_rol.append(ROL_ADMIN)
-            rol_obj = st.radio(
-                "Nivel de acceso",
-                opciones_rol,
-                horizontal=True,
-                key=f"{key_prefix}_nivel",
-            )
-            pwd = st.text_input("Contraseña", type="password", key=f"{key_prefix}_pwd")
-            if st.form_submit_button("Desbloquear", type="primary", width="stretch"):
-                if not nombre.strip():
-                    st.error("Ingresa tu nombre para registrar quién realiza los cambios.")
-                else:
-                    concedido = pm_permisos.verificar_credencial(cfg, rol_obj, pwd)
-                    if concedido is None:
-                        st.error("Contraseña incorrecta para el nivel seleccionado.")
-                    else:
-                        st.session_state["pm_rol"] = concedido
-                        st.session_state["pm_actor"] = " ".join(nombre.split())
-                        st.rerun()
+        formulario_desbloqueo(cfg, key_prefix)
+
+
+def aviso_solo_lectura(key_prefix: str, *, requiere: str = ROL_EQUIPO) -> bool:
+    """Devuelve True si hay sesión suficiente; si no, explica qué clave hace falta.
+
+    Para `requiere=ROL_EQUIPO` muestra el desbloqueo con la clave de equipo en el propio lugar.
+    """
+    if requiere == ROL_ADMIN:
+        if puede_escribir_admin():
+            return True
+        st.info(
+            f"Esta acción requiere la **{pm_permisos.NOMBRE_CLAVE_ADMIN}** (`ADMIN_PASSWORD`): "
+            "abre **Sesión PM** en la barra lateral con nivel Administrador.",
+            icon=":material/admin_panel_settings:",
+        )
+        return False
+    if puede_escribir_equipo():
+        return True
+    cfg = config()
+    if not cfg.almacen_listo:
+        st.info(
+            "Modo solo lectura: falta el almacenamiento durable (**GITHUB_TOKEN**) en Secrets.",
+            icon=":material/lock:",
+        )
+        return False
+    st.info(
+        f"Para editar ingresa tu nombre y la **{pm_permisos.NOMBRE_CLAVE_EQUIPO}** (`TEAM_PASSWORD`). "
+        "No necesitas la clave de administrador.",
+        icon=":material/lock:",
+    )
+    formulario_desbloqueo(cfg, key_prefix, solo_equipo=True)
+    return False

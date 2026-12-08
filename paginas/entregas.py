@@ -12,9 +12,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import pm_modelo
 import status_ia
 from paginas import tema
-from paginas.status_ia import _parse
+from paginas.status_ia import parse_efectivo
 from paginas.tema import barra, esc, hero, kpi, tag
 from status_ia import ESTADO_COLOR, StatusIA, pct
 
@@ -154,13 +155,13 @@ def render() -> None:
             icon=":material/info:",
         )
         return
-    status = _parse(texto)
+    status = parse_efectivo(texto)
     df = _productos(status)
     if df.empty:
         hero("Entregas", "productos del portafolio por destino", status.generado)
         st.warning("El status.md no trae detalle de productos.")
         return
-    hoy = pd.Timestamp(status.generado[:10]) if status.generado[:4].isdigit() else pd.Timestamp.today()
+    hoy = pd.Timestamp(status.generado[:10]) if status.generado[:4].isdigit() else pd.Timestamp(pm_modelo.hoy_local())
 
     en_prod = int((df["Destino"] == "Producción").sum())
     en_qa = int((df["Destino"] == "QA / Testing").sum())

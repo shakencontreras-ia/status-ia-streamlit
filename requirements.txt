@@ -5,3 +5,5 @@ plotly>=5.24,<8
 jinja2>=3.1.5
 # Páginas Entregas y Equipo: paquete del tablero de I+D (repo Reporte_Status_IA-, carpeta dashboard/)
 goes-rd-dashboard @ git+https://github.com/shakencontreras-ia/Reporte_Status_IA-.git@main#subdirectory=dashboard
+# Zona horaria America/El_Salvador para las fechas relativas (hoy, ayer, vencido)
+tzdata

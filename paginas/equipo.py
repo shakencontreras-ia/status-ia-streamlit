@@ -11,10 +11,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import pm_ui
 import status_ia
 import subtareas
-from paginas import avance_id, subtareas_ui, tema
-from paginas.status_ia import _parse, _panel_persona
+from paginas import actualizar_status, avance_id, subtareas_ui, tema
+from paginas.status_ia import _panel_persona, parse_efectivo
 from paginas.tema import ACCENT, ACCENT_2, ACCENT_3, CARGA_COLOR, hero, kpi, nombre_persona
 from status_ia import StatusIA, pct
 
@@ -114,6 +115,7 @@ def _detalle_persona(status: StatusIA, df: pd.DataFrame) -> None:
     tabla = dev.tabla.assign(Avance=dev.tabla["Avance"].map(pct))
     subs = subtareas_ui.fusionadas(status).get(persona)
     st.html(_panel_persona(persona, dev, tabla, fila.to_dict() | {"Desarrollador": persona}, subs))
+    actualizar_status.formulario(status, dev_fijo=persona, key="eq")
     subtareas_ui.gestor(status, dev=persona, key="eq")
 
 
@@ -129,6 +131,7 @@ def _actividad_github() -> None:
 
 
 def render() -> None:
+    pm_ui.panel_acceso_pm("eq_auth", en_sidebar=True)
     texto = status_ia.cargar()
     if not texto:
         hero("Equipo", "Desarrolladores de IA")
@@ -138,7 +141,7 @@ def render() -> None:
             icon=":material/info:",
         )
         return
-    status = _parse(texto)
+    status = parse_efectivo(texto)
     tema.registrar_personas(list(status.detalle))
     df = _panorama(status)
     if df.empty:

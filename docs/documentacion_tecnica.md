@@ -26,7 +26,7 @@ La aplicación arranca y renderiza todas sus páginas **sin requerir ningún sec
 
 ### Existentes (ya usados por la plataforma actual)
 - `ADMIN_PASSWORD` (alternativa entorno: `STATUS_IA_PASSWORD`): habilita cargar `status.md`, aprobar entregables/decisiones/cambios de alcance/UX, desplegar a Producción y configurar el workflow.
-- `TEAM_PASSWORD`: habilita al equipo para crear/editar tareas, subtareas, criterios, evidencias, comentarios, PRs, borradores de decisiones, solicitudes de alcance, pruebas QA y entregas en revisión.
+- `TEAM_PASSWORD` (clave de equipo; si falta, la app avisa y no usa `ADMIN_PASSWORD` como respaldo): habilita al equipo para crear/editar tareas, subtareas, criterios, evidencias, comentarios, PRs, borradores de decisiones, solicitudes de alcance, pruebas QA, entregas en revisión y las actualizaciones de avance/estado/fechas/comentario (`pm_actualizaciones.py`).
 - `GITHUB_TOKEN` (o `SUBTAREAS_GITHUB_TOKEN` / `PM_GITHUB_TOKEN`): habilita persistencia durable de `data/subtareas.json` y `data/portafolio_pm.json` en la rama `subtareas-data` y sincronización en vivo con GitHub API.
 
 ### Nuevos opcionales (solo si se requiere sincronización en vivo con GitLab o rutas personalizadas)
