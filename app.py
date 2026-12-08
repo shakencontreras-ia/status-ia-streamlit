@@ -2,7 +2,8 @@
 
 Tema en .streamlit/config.toml, estilos, componentes y plantilla Plotly en
 paginas/tema.py y navegación lateral por páginas. El status.md se carga desde la
-barra lateral con contraseña (ADMIN_PASSWORD en Settings → Secrets).
+barra lateral con la clave de administrador (ADMIN_PASSWORD en Settings → Secrets). Los
+desarrolladores editan con la clave de equipo (TEAM_PASSWORD), nunca con la de administrador.
 """
 
 from __future__ import annotations

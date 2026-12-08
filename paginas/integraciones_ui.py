@@ -189,11 +189,7 @@ def render() -> None:
                             else:
                                 st.error(msg)
         else:
-            st.info(
-                "Desbloquea la **Sesión PM** en la barra lateral (`TEAM_PASSWORD` o `ADMIN_PASSWORD`) "
-                "para sincronizar o importar Pull Requests.",
-                icon=":material/lock:",
-            )
+            pm_ui.aviso_solo_lectura("int_sync_auth")
 
     with tab_traz:
         est_filtro = st.multiselect("Filtrar PRs por estado", pm_modelo.ESTADOS_PR, default=[], key="int_pr_f")
@@ -257,7 +253,7 @@ def render() -> None:
                     value=json.dumps(wf.get("transiciones_tarea", {}), ensure_ascii=False, indent=2),
                     height=200,
                 )
-                if st.form_submit_button("Guardar configuración de workflow (Admin)", type="primary"):
+                if st.form_submit_button("Guardar configuración de workflow (clave de administrador)", type="primary"):
                     try:
                         ests = [x.strip() for x in estados_txt.split(",") if x.strip()]
                         trans = json.loads(trans_json)
@@ -276,7 +272,7 @@ def render() -> None:
                         else:
                             st.error(msg)
         else:
-            st.info("Modificar los estados y transiciones del workflow requiere sesión **Admin (`ADMIN_PASSWORD`)**.", icon=":material/lock:")
+            st.info("Modificar los estados y transiciones del workflow requiere la **Clave de administrador** (`ADMIN_PASSWORD`) en **Sesión PM**.", icon=":material/lock:")
 
     with tab_aud:
         aud = list(reversed(datos.get("auditoria", [])))

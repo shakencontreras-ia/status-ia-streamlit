@@ -219,7 +219,7 @@ def render() -> None:
     hoy = (
         date.fromisoformat(status.generado[:10])
         if status and status.generado[:4].isdigit()
-        else date.today()
+        else pm_modelo.hoy_local()
     )
     res = pm_modelo.resumen_ejecutivo(datos, hoy=hoy, **filtros)
 

@@ -14,6 +14,8 @@ import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
 
+import pm_modelo
+
 INK = "#0f172a"
 INK_SOFT = "#334155"
 INK_MUTED = "#64748b"
@@ -490,7 +492,10 @@ def dias_desde(generado: str, *, hoy: datetime | None = None) -> int | None:
         fecha = datetime.strptime(generado[:10], "%Y-%m-%d")
     except ValueError:
         return None
-    return ((hoy or datetime.now()).date() - fecha.date()).days
+    ahora = hoy or pm_modelo.ahora_local()
+    if ahora.tzinfo is not None:
+        ahora = ahora.astimezone(pm_modelo.zona_horaria())
+    return (ahora.date() - fecha.date()).days
 
 
 def frescura(generado: str, *, hoy: datetime | None = None, claro: bool = False) -> str:
@@ -659,7 +664,7 @@ def subtareas(subs: list, *, hoy: date | None = None) -> str:
     """Bloque desplegable con las subtareas de un producto (vacío si no hay ninguna)."""
     if not subs:
         return ""
-    hoy = hoy or date.today()
+    hoy = hoy or pm_modelo.hoy_local()
     hechas = sum(1 for s in subs if s.hecha)
     color = "#16a34a" if hechas == len(subs) else ACCENT
     items = []

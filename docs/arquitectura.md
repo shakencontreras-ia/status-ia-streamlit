@@ -13,7 +13,7 @@
 4. **Cero invención de datos históricos:** Los campos sin información en `status.md` quedan marcados explícitamente como `"Pendiente de completar"`; los porcentajes históricos reportados en `status.md` no se alteran automáticamente sin evidencia.
 5. **Seguridad y auditoría estrictas:**
    - Lectura pública (para quienes tienen acceso a la app).
-   - Operaciones operativas de equipo protegidas con `TEAM_PASSWORD` (o `ADMIN_PASSWORD`).
+   - Operaciones operativas de equipo (incluida la actualización de avance, estado, fechas y comentario) protegidas con `TEAM_PASSWORD`; `ADMIN_PASSWORD` nunca es respaldo de la clave de equipo.
    - Aprobaciones de gobernanza (entregables, decisiones, cambios de alcance, cambios UX/UI, releases a producción, carga de `status.md`, configuración de workflow) restringidas exclusivamente a `ADMIN_PASSWORD`.
    - Toda mutación exige identificar a la persona (`quién`) y genera un registro inmutable `AUD-xxxx` (`quién / cuándo / qué`).
 6. **Prevención de regresiones de caché (`st.cache_data`):** Cada objeto cacheado incluye firma de esquema (`ESQUEMA`, `ESQUEMA_PM`) y función `vigente()` / `vigente_pm()` para descartar automáticamente cachés de despliegues previos.
@@ -52,6 +52,7 @@ PRODUCTO (PROD-0001)
 | Compatibilidad `status.md` | `status_ia.py`, `subtareas.py` | Parser original de `status.md`, `#### Subtareas`, exportación Markdown y API original de `subtareas.json`. |
 | Almacén durable reutilizable | `almacen_json.py` | Protocolo `Almacen`, `AlmacenLocal` y `AlmacenGitHub` (con concurrencia optimista por `sha` y auto-creación de rama de datos). |
 | Dominio y reglas | `pm_modelo.py` | Generador de IDs (`PROD-0001`..`REL-0001`, `AUD-0001`), estados configurables, transiciones, cálculo de avance, detección de ciclos, compuerta de entregables, KPIs ejecutivos y `ESQUEMA_PM`. |
+| Actualizaciones de dev | `pm_actualizaciones.py` | Capa `actualizaciones_dev` superpuesta al `status.md` (clave de equipo) con regla de precedencia por campo documentada en el manual (3.2). |
 | Permisos y auditoría | `pm_permisos.py` | Verificación `ADMIN_PASSWORD` / `TEAM_PASSWORD` con `hmac.compare_digest`, separación de roles (`Admin` vs `Equipo`) y registro `AUD-xxxx`. |
 | Migración idempotente | `pm_migracion.py` | Convierte dinámicamente los *N* productos de `status.md` (7 en ejemplo, 24+ en producción) al modelo PM sin duplicados ni datos ficticios. |
 | Servicios de negocio | `pm_servicio.py` | Casos de uso CRUD, validación de reglas de trazabilidad, aprobación de alcance/decisiones/UX/entregables y auditoría. |

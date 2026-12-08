@@ -3,7 +3,8 @@
 Secretos (Streamlit Cloud → Settings → Secrets):
   GITHUB_TOKEN     token con permiso Contents: Read and write sobre este repositorio
                    (o SUBTAREAS_GITHUB_TOKEN si GITHUB_TOKEN ya se usa para otra cosa).
-  TEAM_PASSWORD    contraseña del equipo para agregar, marcar y borrar subtareas.
+  TEAM_PASSWORD    clave de equipo para agregar, marcar y borrar subtareas (la misma Sesión PM que
+                   el resto de acciones de desarrollo; nunca se pide la clave de administrador).
 Opcionales: SUBTAREAS_REPO (dueño/repo), SUBTAREAS_BRANCH (rama de datos), SUBTAREAS_PATH.
 Sin ellos la app sigue funcionando: muestra las subtareas del status.md en solo lectura.
 """
@@ -11,7 +12,6 @@ Sin ellos la app sigue funcionando: muestra las subtareas del status.md en solo 
 from __future__ import annotations
 
 import functools
-import hmac
 import logging
 import os
 from datetime import date
@@ -119,7 +119,7 @@ def ayuda_sidebar() -> None:
         st.caption(
             "Las subtareas del status.md se actualizan al volver a cargar el archivo. "
             "El equipo también puede agregar y marcar subtareas desde las páginas "
-            "Status IA y Equipo (con la contraseña del equipo)."
+            "Status IA y Equipo (con la clave de equipo)."
         )
 
 
@@ -157,18 +157,60 @@ def _clave_sesion(key: str, nombre: str) -> str:
     return f"sub_{key}_{nombre}"
 
 
-def _desbloqueado() -> bool:
-    return bool(st.session_state.get("sub_ok"))
+def _sesion_equipo() -> bool:
+    import pm_ui
+
+    return pm_ui.puede_escribir_equipo()
 
 
-def _aplicar(accion, *args, **kwargs) -> None:
-    """Escribe en el almacén y deja el resultado en la sesión (se muestra en el siguiente ciclo)."""
+def _auditar(accion: str, dev: str, producto: str, sub_id: str, detalle: str) -> str:
+    """Deja en la auditoría PM quién hizo el cambio sobre la subtarea. Devuelve un aviso o ''."""
+    import pm_modelo
+    import pm_permisos
+    import pm_ui
+
+    def _op(datos: dict) -> None:
+        clave = pm_modelo.clave_normalizada(producto)
+        pid = next(
+            (p for p, v in datos.get("productos", {}).items() if v.get("clave_normalizada") == clave), ""
+        )
+        pm_permisos.registrar_auditoria(
+            datos,
+            quien=pm_ui.actor_actual(),
+            rol=pm_ui.rol_actual(),
+            accion=accion,
+            entidad_tipo="SUBTAREA",
+            entidad_id=sub_id,
+            producto_id=pid,
+            detalle=f"{dev} · {producto}: {detalle}",
+        )
+
+    ok, _, msg = pm_ui.ejecutar_cambio(_op, migrar_antes=False)
+    return "" if ok else f" Pero no se pudo registrar en la auditoría: {msg}"
+
+
+def _aplicar(accion, *args, aud: tuple[str, str, str, str] | None = None, **kwargs) -> None:
+    """Escribe en el almacén y deja el resultado en la sesión (se muestra en el siguiente ciclo).
+
+    Exige sesión PM con la clave de equipo; `aud` = (acción, dev, producto, detalle) para la auditoría.
+    """
+    if not _sesion_equipo():
+        st.session_state["sub_msg"] = (
+            "error",
+            "Para cambiar subtareas ingresa tu nombre y la Clave de equipo (TEAM_PASSWORD).",
+        )
+        return
     alm = subtareas.almacen(config())
     if alm is None:
         st.session_state["sub_msg"] = ("error", "Guardar subtareas no está configurado.")
         return
+    resultado: dict = {}
+
+    def _op(datos) -> None:
+        resultado["valor"] = accion(datos, *args, **kwargs)
+
     try:
-        alm.modificar(lambda datos: accion(datos, *args, **kwargs))
+        alm.modificar(_op)
     except subtareas.ErrorAlmacen as exc:
         st.session_state["sub_msg"] = ("error", str(exc))
     except Exception:
@@ -176,15 +218,31 @@ def _aplicar(accion, *args, **kwargs) -> None:
         st.session_state["sub_msg"] = ("error", "No se pudo guardar la subtarea. Inténtalo de nuevo.")
     else:
         _leer.clear()
-        st.session_state["sub_msg"] = ("ok", "Listo, la subtarea quedó guardada.")
+        aviso = ""
+        if aud:
+            accion_aud, dev, producto, detalle = aud
+            sub_id = resultado["valor"] if isinstance(resultado.get("valor"), str) else str(args[2] if len(args) > 2 else "")
+            aviso = _auditar(accion_aud, dev, producto, sub_id, detalle)
+        st.session_state["sub_msg"] = (
+            ("error" if aviso else "ok"),
+            "Listo, la subtarea quedó guardada." + aviso,
+        )
 
 
 def _marcar(dev: str, producto: str, id_: str, key: str) -> None:
-    _aplicar(subtareas.marcar, dev, producto, id_, bool(st.session_state[key]))
+    hecha = bool(st.session_state[key])
+    _aplicar(
+        subtareas.marcar, dev, producto, id_, hecha,
+        aud=("MARCAR_SUBTAREA", dev, producto,
+             f"Subtarea {id_} marcada como {'hecha' if hecha else 'pendiente'}"),
+    )
 
 
 def _borrar(dev: str, producto: str, id_: str) -> None:
-    _aplicar(subtareas.eliminar, dev, producto, id_)
+    _aplicar(
+        subtareas.eliminar, dev, producto, id_,
+        aud=("ELIMINAR_SUBTAREA", dev, producto, f"Subtarea {id_} eliminada"),
+    )
 
 
 def _agregar(dev: str, producto: str, key: str) -> None:
@@ -193,10 +251,14 @@ def _agregar(dev: str, producto: str, key: str) -> None:
         st.session_state["sub_msg"] = ("error", "Escribe el texto de la subtarea.")
         return
     fecha = st.session_state.get(_clave_sesion(key, "fecha"))
+    import pm_ui
+
     _aplicar(
         subtareas.agregar, dev, producto, texto,
         responsable=st.session_state.get(_clave_sesion(key, "resp"), ""),
         fecha=fecha.isoformat() if isinstance(fecha, date) else "",
+        por=pm_ui.actor_actual(),
+        aud=("CREAR_SUBTAREA", dev, producto, f"Subtarea creada: {' '.join(texto.split())}"),
     )
     if st.session_state["sub_msg"][0] == "ok":
         for campo in ("texto", "resp", "fecha"):
@@ -207,17 +269,6 @@ def _mensaje() -> None:
     msg = st.session_state.pop("sub_msg", None)
     if msg:
         (st.success if msg[0] == "ok" else st.error)(msg[1], icon=None)
-
-
-def _desbloquear(cfg: subtareas.Config, key: str) -> None:
-    with st.form(_clave_sesion(key, "form_pwd"), border=False):
-        pwd = st.text_input("Contraseña del equipo", type="password",
-                            key=_clave_sesion(key, "pwd"))
-        if st.form_submit_button("Desbloquear", type="primary"):
-            if hmac.compare_digest(pwd.encode(), cfg.password.encode()):
-                st.session_state["sub_ok"] = True
-                st.rerun()
-            st.error("Contraseña incorrecta.")
 
 
 @_seguro("el editor de subtareas")
@@ -238,23 +289,27 @@ def gestor(status: StatusIA, dev: str | None = None, key: str = "sub") -> None:
                 icon=":material/lock:",
             )
             return
-        if not cfg.password:
-            st.info(
-                "Agregar subtareas está desactivado: falta el secreto **TEAM_PASSWORD** de la "
-                "app. Las subtareas guardadas se muestran en solo lectura.",
+        if not cfg.password and not _sesion_equipo():
+            st.warning(
+                "Agregar subtareas está desactivado: falta el secreto **TEAM_PASSWORD** (clave de "
+                "equipo) en Streamlit Secrets. El administrador debe configurarlo; la clave de "
+                "administrador no se usa como respaldo. Las subtareas guardadas se muestran en "
+                "solo lectura.",
                 icon=":material/lock:",
             )
             return
-        if not _desbloqueado():
-            st.caption("Para agregar o marcar subtareas ingresa la contraseña del equipo. "
-                       "Sin ella solo puedes verlas.")
-            _desbloquear(cfg, key)
-            return
         _mensaje()
+        import pm_ui
+
+        if not pm_ui.aviso_solo_lectura(f"{key}_sub_auth"):
+            st.caption("Sin la clave de equipo solo puedes ver las subtareas.")
+            return
         _formulario(status, fusion, dev, key)
 
 
 def _formulario(status: StatusIA, fusion: dict, dev_fijo: str | None, key: str) -> None:
+    import pm_ui
+
     devs = [d for d, v in status.detalle.items() if not v.tabla.empty]
     if not devs:
         st.caption("El status.md no trae productos.")
@@ -298,6 +353,6 @@ def _formulario(status: StatusIA, fusion: dict, dev_fijo: str | None, key: str) 
         st.button("Agregar subtarea", type="primary", icon=":material/add:",
                   key=_clave_sesion(key, "agregar"),
                   on_click=_agregar, args=(dev, producto, key))
-    if st.button("Bloquear edición", type="tertiary", key=_clave_sesion(key, "bloquear")):
-        st.session_state["sub_ok"] = False
-        st.rerun()
+    st.caption(
+        f"Los cambios se registran en la auditoría como **{pm_ui.actor_actual()}**."
+    )
