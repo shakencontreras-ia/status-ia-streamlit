@@ -355,3 +355,37 @@ def roadmap(status: StatusIA) -> tuple[pd.DataFrame, pd.DataFrame]:
             if ini is None and not pruebas:
                 sin_fechas.append({**base, "Último comentario": r.get("Último comentario", "")})
     return pd.DataFrame(barras), pd.DataFrame(sin_fechas)
+
+
+def panorama_capacidad(status: StatusIA) -> pd.DataFrame:
+    """Resumen de carga y capacidad por desarrollador a partir de `status.md`."""
+    productos = status.productos()
+    filas = []
+    for _, c in status.capacidad.iterrows():
+        nombre = c["Desarrollador"]
+        mios = productos[productos["Desarrollador"] == nombre] if not productos.empty else productos
+        estados = mios["Estado"].tolist() if not mios.empty else []
+        activos, cupo = pct(c["Activos"]), pct(c["Cupo"])
+        filas.append(
+            {
+                "Desarrollador": nombre,
+                "Rol": status.detalle.get(nombre).desc if nombre in status.detalle else "",
+                "Productos": pct(c["Productos"]),
+                "Activos": activos,
+                "Cupo": cupo,
+                "Disponible": cupo - activos,
+                "Avance medio": pct(c["Avance medio"]),
+                "Carga": (
+                    "Sobre cupo"
+                    if activos > cupo
+                    else "Al límite"
+                    if activos == cupo
+                    else "Con capacidad"
+                ),
+                "Bloqueados": estados.count("Bloqueado"),
+                "En QA/Testing": sum(e in {"QA", "Testing"} for e in estados),
+                "En producción": estados.count("Producción"),
+            }
+        )
+    return pd.DataFrame(filas)
+

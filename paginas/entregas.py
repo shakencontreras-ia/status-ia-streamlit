@@ -231,3 +231,9 @@ def render() -> None:
     )
     tema.nota(f"{len(vista)} productos" + ("" if dias is None else f" actualizados en los últimos {dias} días"),
               ic="filter_list")
+    try:
+        import pm_ui
+
+        pm_ui.widget_ir_a_ficha(status, key="ent_fp")
+    except Exception:
+        pass
