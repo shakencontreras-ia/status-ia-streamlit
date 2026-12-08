@@ -11,29 +11,21 @@ Funciones puras (sin Streamlit): el módulo `paginas/subtareas_ui.py` aporta sec
 
 from __future__ import annotations
 
-import base64
-import json
 import re
-import urllib.error
-import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable
 
+from almacen_json import Almacen, AlmacenGitHub as _BaseGitHub, AlmacenLocal as _BaseLocal, ErrorAlmacen
 from status_ia import StatusIA, Subtarea
 
 REPO_POR_DEFECTO = "shakencontreras-ia/status-ia-streamlit"
 RAMA_POR_DEFECTO = "subtareas-data"
 RUTA_POR_DEFECTO = "data/subtareas.json"
-_REINTENTOS = 3
 
 Datos = dict  # {"version": 1, "subtareas": {desarrollador: {producto: [subtarea, ...]}}}
-
-
-class ErrorAlmacen(Exception):
-    """Error al leer o escribir las subtareas; el mensaje está en español y es apto para mostrar."""
 
 
 def vacio() -> Datos:
@@ -76,147 +68,33 @@ def desde_secretos(leer: Callable[[str], str]) -> Config:
 
 
 # ---------- almacenes ----------
-class Almacen(Protocol):
-    def leer(self) -> Datos: ...
-
-    def modificar(self, cambio: Callable[[Datos], None]) -> Datos: ...
-
-
 def _normalizar(crudo: object) -> Datos:
     if not isinstance(crudo, dict) or not isinstance(crudo.get("subtareas"), dict):
         return vacio()
     return crudo
 
 
-class AlmacenLocal:
+class AlmacenLocal(_BaseLocal):
     """JSON en disco: para desarrollo y pruebas locales."""
 
     def __init__(self, ruta: str | Path):
-        self.ruta = Path(ruta)
-
-    def leer(self) -> Datos:
-        if not self.ruta.exists():
-            return vacio()
-        try:
-            return _normalizar(json.loads(self.ruta.read_text(encoding="utf-8")))
-        except json.JSONDecodeError as exc:
-            raise ErrorAlmacen("El archivo de subtareas está dañado (JSON inválido).") from exc
-
-    def modificar(self, cambio: Callable[[Datos], None]) -> Datos:
-        datos = self.leer()
-        cambio(datos)
-        self.ruta.parent.mkdir(parents=True, exist_ok=True)
-        self.ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return datos
+        super().__init__(ruta, normalizador=_normalizar, etiqueta="las subtareas")
 
 
-class AlmacenGitHub:
+class AlmacenGitHub(_BaseGitHub):
     """JSON en un repositorio de GitHub (API de contenidos), con reintento si hay choque de versión."""
 
-    API = "https://api.github.com"
-
     def __init__(self, token: str, repo: str, rama: str, ruta: str, *, timeout: float = 15.0):
-        self.token, self.repo, self.rama, self.ruta, self.timeout = token, repo, rama, ruta, timeout
-
-    # --- HTTP ---
-    def _http(self, metodo: str, ruta: str, cuerpo: dict | None = None) -> tuple[int, dict]:
-        req = urllib.request.Request(
-            f"{self.API}{ruta}",
-            method=metodo,
-            data=json.dumps(cuerpo).encode() if cuerpo is not None else None,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "status-ia-streamlit",
-                **({"Content-Type": "application/json"} if cuerpo is not None else {}),
-            },
+        super().__init__(
+            token,
+            repo,
+            rama,
+            ruta,
+            timeout=timeout,
+            normalizador=_normalizar,
+            mensaje_commit="Subtareas: actualización desde la app",
+            etiqueta="las subtareas",
         )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return r.status, json.loads(r.read() or b"{}")
-        except urllib.error.HTTPError as e:
-            try:
-                detalle = json.loads(e.read() or b"{}")
-            except json.JSONDecodeError:
-                detalle = {}
-            return e.code, detalle
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise ErrorAlmacen(f"No se pudo conectar con GitHub ({e}).") from e
-
-    def _fallo(self, codigo: int, accion: str) -> ErrorAlmacen:
-        if codigo == 401:
-            motivo = "el token de GitHub es inválido o venció"
-        elif codigo in (403, 404):
-            motivo = (f"el token no tiene permiso de escritura sobre {self.repo} "
-                      "(Contents: Read and write) o el repositorio no existe")
-        else:
-            motivo = f"GitHub respondió con el código {codigo}"
-        return ErrorAlmacen(f"No se pudo {accion}: {motivo}.")
-
-    # --- archivo ---
-    def _ruta_archivo(self) -> str:
-        return f"/repos/{self.repo}/contents/{self.ruta}"
-
-    def _leer_con_sha(self) -> tuple[Datos, str | None]:
-        codigo, js = self._http("GET", f"{self._ruta_archivo()}?ref={self.rama}")
-        if codigo == 200:
-            try:
-                crudo = json.loads(base64.b64decode(js.get("content", "")).decode("utf-8") or "{}")
-            except (ValueError, UnicodeDecodeError) as exc:
-                raise ErrorAlmacen("El archivo de subtareas está dañado (JSON inválido).") from exc
-            return _normalizar(crudo), js.get("sha")
-        if codigo == 404:
-            codigo_repo, _ = self._http("GET", f"/repos/{self.repo}")
-            if codigo_repo != 200:
-                raise self._fallo(codigo_repo, "leer las subtareas")
-            return vacio(), None
-        raise self._fallo(codigo, "leer las subtareas")
-
-    def leer(self) -> Datos:
-        return self._leer_con_sha()[0]
-
-    def _asegurar_rama(self) -> None:
-        codigo, _ = self._http("GET", f"/repos/{self.repo}/git/ref/heads/{self.rama}")
-        if codigo == 200:
-            return
-        if codigo != 404:
-            raise self._fallo(codigo, "revisar la rama de subtareas")
-        codigo, repo = self._http("GET", f"/repos/{self.repo}")
-        if codigo != 200:
-            raise self._fallo(codigo, "crear la rama de subtareas")
-        base = repo.get("default_branch", "main")
-        codigo, ref = self._http("GET", f"/repos/{self.repo}/git/ref/heads/{base}")
-        if codigo != 200:
-            raise self._fallo(codigo, "crear la rama de subtareas")
-        codigo, _ = self._http("POST", f"/repos/{self.repo}/git/refs",
-                               {"ref": f"refs/heads/{self.rama}", "sha": ref["object"]["sha"]})
-        if codigo not in (200, 201, 422):  # 422: otra persona la creó a la vez
-            raise self._fallo(codigo, "crear la rama de subtareas")
-
-    def modificar(self, cambio: Callable[[Datos], None]) -> Datos:
-        self._asegurar_rama()
-        for intento in range(_REINTENTOS):
-            datos, sha = self._leer_con_sha()
-            cambio(datos)
-            cuerpo = {
-                "message": "Subtareas: actualización desde la app",
-                "content": base64.b64encode(
-                    (json.dumps(datos, ensure_ascii=False, indent=2) + "\n").encode()
-                ).decode(),
-                "branch": self.rama,
-            }
-            if sha:
-                cuerpo["sha"] = sha
-            codigo, _ = self._http("PUT", self._ruta_archivo(), cuerpo)
-            if codigo in (200, 201):
-                return datos
-            if codigo in (409, 422) and intento < _REINTENTOS - 1:
-                continue  # alguien guardó antes: se vuelve a leer y se reaplica el cambio
-            if codigo in (409, 422):
-                raise ErrorAlmacen("Otra persona guardó al mismo tiempo; inténtalo de nuevo.")
-            raise self._fallo(codigo, "guardar la subtarea")
-        raise ErrorAlmacen("No se pudo guardar la subtarea.")
 
 
 def almacen(cfg: Config) -> Almacen | None:
