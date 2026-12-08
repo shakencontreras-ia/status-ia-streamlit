@@ -1,6 +1,12 @@
-# Status IA — tablero Streamlit
+# Status IA — tablero Streamlit y plataforma PM/EM
 
-Diseño ejecutivo: tema en `.streamlit/config.toml` (tipografía Inter, barra lateral oscura), estilos, componentes (encabezado con semáforo del equipo, tarjetas de indicadores, tarjetas por persona) y plantilla Plotly en `paginas/tema.py`. Páginas **Status IA**, **Roadmap**, **Entregas** y **Equipo** en el menú lateral.
+Diseño ejecutivo: tema en `.streamlit/config.toml` (tipografía Inter, barra lateral oscura), estilos, componentes (encabezado con semáforo del equipo, tarjetas de indicadores, tarjetas por persona) y plantilla Plotly en `paginas/tema.py`.
+
+Páginas en el menú lateral:
+- **Tablero Operativo:** **Status IA**, **Roadmap**, **Entregas** y **Equipo**.
+- **Product Management:** **Dashboard Ejecutivo**, **Ficha de Producto** (11 pestañas de trazabilidad: resumen, plan, tareas/subtareas, entregables, PRs, decisiones, alcance, Look & Feel, QA, releases e historial) y **Control, Git y Auditoría** (adaptadores GitHub/GitLab con deduplicación, workflow configurable y bitácora global).
+
+Documentación completa en [`docs/`](docs/): [Auditoría](docs/auditoria_arquitectura.md) · [Arquitectura](docs/arquitectura.md) · [Modelo de datos (Mermaid)](docs/modelo_datos.md) · [Documentación técnica](docs/documentacion_tecnica.md) · [Manual de uso](docs/manual_de_uso.md) · [Reporte de implementación](docs/reporte_implementacion.md).
 
 El semáforo del encabezado sale de "Requiere atención": **rojo** si hay fechas vencidas, 2+ bloqueados o 3+ personas sobre su cupo; **ámbar** si hay algún bloqueo, sobrecarga o vencimiento en ≤21 días; **verde** si no hay nada de eso.
 
@@ -39,15 +45,18 @@ El nombre en negrita debe coincidir con el de la tabla (sin importar mayúsculas
 
 ### Secretos (Streamlit Cloud → Settings → Secrets)
 ```toml
-ADMIN_PASSWORD = "..."          # ya existente: cargar status.md
-TEAM_PASSWORD  = "..."          # nuevo: agregar/marcar subtareas (distinta de ADMIN_PASSWORD)
-GITHUB_TOKEN   = "github_pat_..." # nuevo: guardar subtareas en el repo
+ADMIN_PASSWORD = "..."          # ya existente: cargar status.md y aprobaciones PM (Admin)
+TEAM_PASSWORD  = "..."          # ya existente: subtareas y edición operativa PM (Equipo)
+GITHUB_TOKEN   = "github_pat_..." # ya existente: guardar subtareas y portafolio PM en rama subtareas-data
+# Opcionales para sincronización con GitLab:
+# GITLAB_TOKEN = "glpat-..."
+# GITLAB_URL   = "https://gitlab.com"
 ```
-- `GITHUB_TOKEN`: token *fine-grained* de GitHub limitado a este repositorio con permiso **Contents: Read and write** (nada más). Si `GITHUB_TOKEN` ya se usa para el tablero de I+D y no tiene ese permiso, usa en su lugar `SUBTAREAS_GITHUB_TOKEN`.
-- Opcionales: `SUBTAREAS_REPO` (por defecto `shakencontreras-ia/status-ia-streamlit`), `SUBTAREAS_BRANCH` (`subtareas-data`), `SUBTAREAS_PATH` (`data/subtareas.json`).
-- Sin `GITHUB_TOKEN` se ven solo las subtareas del `status.md`; sin `TEAM_PASSWORD` nadie puede agregar. La app avisa en español en ambos casos.
+- `GITHUB_TOKEN`: token *fine-grained* de GitHub limitado a este repositorio con permiso **Contents: Read and write** (si `GITHUB_TOKEN` se usa para otra cosa, usa `SUBTAREAS_GITHUB_TOKEN` o `PM_GITHUB_TOKEN`). Persiste `data/subtareas.json` y `data/portafolio_pm.json` en la rama `subtareas-data`.
+- Opcionales: `SUBTAREAS_REPO` / `PM_REPO` (por defecto `shakencontreras-ia/status-ia-streamlit`), `SUBTAREAS_BRANCH` / `PM_BRANCH` (`subtareas-data`), `SUBTAREAS_PATH` (`data/subtareas.json`), `PM_PATH` (`data/portafolio_pm.json`), `GITLAB_TOKEN`, `GITLAB_URL`.
+- Sin secretos la app arranca y muestra todas las páginas en modo solo lectura con el `status.md` cargado.
 
 ## Local
 `pip install -r requirements.txt` · contraseña en `.streamlit/secrets.toml` · `streamlit run app.py`
 
-Para probar las subtareas sin GitHub: `SUBTAREAS_LOCAL=/tmp/subtareas.json TEAM_PASSWORD=equipo streamlit run app.py`. Pruebas: `pip install pytest && pytest tests`.
+Para probar edición local sin GitHub: `PM_LOCAL=/tmp/pm.json SUBTAREAS_LOCAL=/tmp/subtareas.json TEAM_PASSWORD=equipo ADMIN_PASSWORD=admin streamlit run app.py`. Pruebas: `pip install pytest && pytest tests`.
