@@ -72,3 +72,26 @@ streamlit run app.py
 PM_LOCAL=/tmp/portafolio_pm.json SUBTAREAS_LOCAL=/tmp/subtareas.json \
   TEAM_PASSWORD=equipo ADMIN_PASSWORD=admin streamlit run app.py
 ```
+
+---
+
+## 6. Keep-Alive automático en Streamlit Community Cloud
+
+Streamlit Community Cloud suspende las aplicaciones públicas tras un periodo de inactividad (pantalla *«Zzzz. This app has gone to sleep»*). Un `GET` HTTP simple no registra actividad de sesión en Streamlit Cloud, por lo que el repositorio incluye un keep-alive basado en navegador headless real:
+
+- **Script:** `scripts/keep_alive.py` abre `https://status-ia.streamlit.app/` con Playwright (Chromium headless). Si detecta el botón `Yes, get this app back up!`, hace clic para despertar la app y espera hasta que el contenido de Streamlit cargue dentro del iframe (`/~/+/`). No requiere secretos.
+- **Workflow programado:** `.github/workflows/keep-alive.yml` ejecuta el script automáticamente **cada 4 horas** (`0 */4 * * *`) y sube una captura PNG (`keep-alive-screenshot`) como artefacto de diagnóstico.
+
+### Ejecución manual
+- **Desde GitHub:** abrir la pestaña **Actions → Keep Alive Streamlit → Run workflow** (opcionalmente indicando otra URL).
+- **En local:**
+
+```bash
+pip install playwright
+playwright install chromium
+python scripts/keep_alive.py --url https://status-ia.streamlit.app/ --screenshot keep-alive-final.png
+```
+
+### Límite de 60 días de GitHub Actions
+GitHub deshabilita automáticamente los workflows programados (`schedule`) en repositorios públicos después de **60 días sin actividad (commits)** en el repositorio. Si esto ocurre, GitHub envía un aviso y basta con entrar en **Actions → Keep Alive Streamlit** y pulsar **Enable workflow** (o hacer cualquier commit en `main`) para reactivarlo.
+
