@@ -45,3 +45,49 @@ Ingeniera de ML — clasificación y NLP
 | Producto | Estado | Avance | Inicio | Fin | Pruebas | Último comentario |
 |---|---|---|---|---|---|---|
 | Clasificador de Tickets | Pendiente | 0% | — | — | — | — |
+
+## Qué estamos haciendo, por área
+
+### Aprendizaje y alfabetización
+- Sumo y Leo — Lectoescritura · Activa
+- Fonema — App de Alfabetización · En desarrollo
+- Juego Aprendizaje Lenguaje y Matemática · En desarrollo
+- LXP Xai · En desarrollo
+- Evaluación e2e · Pausada
+- Evaluación Adaptativa de Matemática · Cerrada
+
+### Contenido educativo y grafos de conocimiento
+- Content Assurance · Activa
+- Grafo de Conocimiento — Matemática · Activa
+- Grafo de Conocimiento — Lingüística · Activa
+- Grafo de Conocimiento — Ciencias · Activa
+- Grafo de Conocimiento — Ciencias Naturales · Activa
+- Grafo de Conocimiento — Desarrollo del Pensamiento · Activa
+- Content Studio · En desarrollo
+- Migración Contenido Kira · En desarrollo
+- Grafo de Conocimiento — Universidades · En riesgo
+- Motor Generación de grafo · Pausada
+- Generación de video · Cerrada
+- Generación de video adaptativo · Cerrada
+
+### Tutorías y evaluación
+- Portal tutores — Evaluación dinámica de rúbricas · Activa
+- Proctoring · Pausada
+- Proctoring Xai SOTE · Pausada
+- Motor de Asignación de Tutorías · Cerrada
+- Observabilidad Tutor XIA · Cerrada
+
+### Gobierno y atención ciudadana
+- Proyecto Resolutor (Expedientes y GraphRAG) · Activa
+- GoDi — Agentes Ciudadanos · En desarrollo
+- SDP Agents · En desarrollo
+- Cerebro Central · Cerrada
+- Sigma IA · Cerrada
+
+### Salud
+- IA Crónicos · En desarrollo
+- DoctorSV Assist · En desarrollo
+
+### Riesgo ambiental y emergencias
+- Agente de Riesgo Ambiental · Activa
+- Bomberos IA · En riesgo

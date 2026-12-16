@@ -7,6 +7,7 @@ más el guardado del último status.md cargado desde la app.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -25,6 +26,48 @@ ESTADO_COLOR: dict[str, str] = {
     "Testing": "#0d9488",
     "Fixing bugs": "#ea580c",
     "Producción": "#16a34a",
+}
+
+AREA_ESTADO_COLOR: dict[str, str] = {
+    "Activa": "#2563eb",
+    "En desarrollo": "#0891b2",
+    "En riesgo": "#f59e0b",
+    "Pausada": "#64748b",
+    "Cerrada": "#cbd5e1",
+}
+AREA_ESTADOS_ACTIVOS: frozenset[str] = frozenset({"Activa", "En desarrollo"})
+AREA_ESTADOS_CERRADOS: frozenset[str] = frozenset({"Cerrada"})
+
+_AREA_ESTADO_ALIAS: dict[str, str] = {
+    "activa": "Activa",
+    "activo": "Activa",
+    "produccion": "Activa",
+    "en produccion": "Activa",
+    "en desarrollo": "En desarrollo",
+    "desarrollo": "En desarrollo",
+    "en curso": "En desarrollo",
+    "piloto": "En desarrollo",
+    "qa": "En desarrollo",
+    "testing": "En desarrollo",
+    "en riesgo": "En riesgo",
+    "riesgo": "En riesgo",
+    "bloqueada": "En riesgo",
+    "bloqueado": "En riesgo",
+    "alerta": "En riesgo",
+    "pausada": "Pausada",
+    "pausado": "Pausada",
+    "pendiente": "Pausada",
+    "freezada": "Pausada",
+    "freezado": "Pausada",
+    "en espera": "Pausada",
+    "cerrada": "Cerrada",
+    "cerrado": "Cerrada",
+    "finalizada": "Cerrada",
+    "finalizado": "Cerrada",
+    "completada": "Cerrada",
+    "completado": "Cerrada",
+    "terminada": "Cerrada",
+    "terminado": "Cerrada",
 }
 
 _FECHA = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -54,6 +97,34 @@ class Desarrollador:
 
 
 @dataclass
+class IniciativaArea:
+    """Iniciativa dentro de un área en el bloque opcional 'Qué estamos haciendo, por área'."""
+
+    nombre: str
+    estado: str = "Activa"
+
+
+@dataclass
+class AreaIniciativas:
+    """Agrupación de iniciativas por área."""
+
+    nombre: str
+    iniciativas: list[IniciativaArea] = field(default_factory=list)
+
+    @property
+    def total(self) -> int:
+        return len(self.iniciativas)
+
+    @property
+    def activas(self) -> int:
+        return sum(1 for i in self.iniciativas if i.estado in AREA_ESTADOS_ACTIVOS)
+
+    @property
+    def cerradas(self) -> int:
+        return sum(1 for i in self.iniciativas if i.estado in AREA_ESTADOS_CERRADOS)
+
+
+@dataclass
 class StatusIA:
     generado: str
     resumen: list[str]
@@ -62,6 +133,7 @@ class StatusIA:
     capacidad_nota: str
     detalle: dict[str, Desarrollador]
     prodqa: list[str] = field(default_factory=list)
+    areas: list[AreaIniciativas] = field(default_factory=list)
 
     def resumen_valor(self, clave: str) -> str:
         for linea in self.resumen:
@@ -83,7 +155,13 @@ def _campos(cls: type) -> tuple[str, ...]:
 
 # Cambia sola cuando cambian los campos de las clases: sirve de clave de caché para que un
 # objeto guardado con una versión anterior del código nunca se reutilice tras un despliegue.
-ESQUEMA = (_campos(StatusIA), _campos(Desarrollador), _campos(Subtarea))
+ESQUEMA = (
+    _campos(StatusIA),
+    _campos(Desarrollador),
+    _campos(Subtarea),
+    _campos(AreaIniciativas),
+    _campos(IniciativaArea),
+)
 
 
 def vigente(status: object) -> bool:
@@ -213,6 +291,43 @@ def _asignar_subtareas(
     return ok, huerfanas
 
 
+def _normalizar_clave(texto: str) -> str:
+    sin_acentos = "".join(
+        c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn"
+    )
+    return " ".join(sin_acentos.split()).casefold()
+
+
+def _normalizar_estado_area(raw: str) -> str:
+    limpio = raw.strip()
+    if not limpio:
+        return "Activa"
+    return _AREA_ESTADO_ALIAS.get(_normalizar_clave(limpio), limpio)
+
+
+def _parse_areas(h2: dict[str, str]) -> list[AreaIniciativas]:
+    """Extrae el bloque opcional '## Qué estamos haciendo, por área'."""
+    objetivo = _normalizar_clave("Qué estamos haciendo, por área")
+    bloque = next((v for k, v in h2.items() if _normalizar_clave(k) == objetivo), "")
+    if not bloque:
+        return []
+    areas: list[AreaIniciativas] = []
+    for nombre_area, cuerpo in secciones(bloque, 3).items():
+        iniciativas: list[IniciativaArea] = []
+        for item in vinetas(cuerpo):
+            if "·" in item:
+                nombre_ini, estado_raw = item.rsplit("·", 1)
+                nombre_ini = nombre_ini.strip()
+                estado = _normalizar_estado_area(estado_raw)
+            else:
+                nombre_ini, estado = item.strip(), "Activa"
+            if nombre_ini:
+                iniciativas.append(IniciativaArea(nombre=nombre_ini, estado=estado))
+        if iniciativas:
+            areas.append(AreaIniciativas(nombre=nombre_area.strip(), iniciativas=iniciativas))
+    return areas
+
+
 def parse(md: str) -> StatusIA:
     g = re.search(r"^Generado:\s*(.+)$", md, re.MULTILINE)
     h2 = secciones(md, 2)
@@ -238,6 +353,7 @@ def parse(md: str) -> StatusIA:
         capacidad_nota=next((x for x in cap.splitlines() if x.startswith("Con capacidad")), ""),
         detalle=detalle,
         prodqa=[v for v in vinetas(h2.get("Producción y QA", "")) if v != "Ninguno"],
+        areas=_parse_areas(h2),
     )
 
 

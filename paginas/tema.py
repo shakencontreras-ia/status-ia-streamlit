@@ -371,6 +371,38 @@ CSS = f"""
   .sx-foot {{ font-size: .8rem; color: {INK_MUTED}; display: flex; align-items: center; gap: .35rem;
     margin: .3rem 0 0; }}
   .sx-foot .sx-ic {{ font-size: 1rem; }}
+
+  /* qué estamos haciendo, por área */
+  .sx-areas-wrap {{ margin: .4rem 0 1.4rem; }}
+  .sx-areas-hdr {{ display: flex; align-items: center; justify-content: space-between;
+    gap: .6rem 1.2rem; flex-wrap: wrap; margin: 0 0 .75rem; }}
+  .sx-areas-eyebrow {{ font-size: .78rem; font-weight: 700; letter-spacing: .1em;
+    text-transform: uppercase; color: {INK_MUTED}; }}
+  .sx-areas-leg {{ display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .85rem; }}
+  .sx-areas-leg-i {{ display: inline-flex; align-items: center; gap: .35rem;
+    font-size: .74rem; font-weight: 500; color: {INK_MUTED}; }}
+  .sx-areas-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem; }}
+  @media (max-width: 980px) {{
+    .sx-areas-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  }}
+  @media (max-width: 640px) {{
+    .sx-areas-grid {{ grid-template-columns: 1fr; }}
+  }}
+  .sx-area-card {{ background: {SURFACE}; border: 1px solid {GRID}; border-radius: 1rem;
+    padding: 1.15rem 1.25rem 1.25rem; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+    display: flex; flex-direction: column; }}
+  .sx-area-t {{ font-weight: 700; font-size: 1rem; color: {INK}; line-height: 1.25;
+    margin: 0 0 .2rem; }}
+  .sx-area-s {{ font-size: .78rem; color: {INK_MUTED}; margin: 0 0 .85rem;
+    font-variant-numeric: tabular-nums; }}
+  .sx-area-chips {{ display: flex; flex-wrap: wrap; gap: .45rem; }}
+  .sx-area-chip {{ display: inline-flex; align-items: center; gap: .42rem;
+    padding: .28rem .72rem; border-radius: 999px; background: #f8fafc;
+    border: 1px solid #e2e8f0; font-size: .8rem; font-weight: 500; color: {INK_SOFT};
+    line-height: 1.3; }}
+  .sx-area-dot {{ width: 7px; height: 7px; border-radius: 50%; background: var(--c);
+    flex: none; display: inline-block; }}
 </style>
 """
 

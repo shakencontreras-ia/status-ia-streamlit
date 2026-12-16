@@ -14,6 +14,32 @@ En la barra lateral izquierda encontrarás dos bloques:
 2. Ingresa la **Clave de administrador** (`ADMIN_PASSWORD`), selecciona tu archivo `.md` y pulsa **Publicar**. Es una tarea solo del administrador: los desarrolladores **no** necesitan esta clave para actualizar sus productos (ver la sección 3).
 3. La plataforma conserva **todos los productos, responsables, estados, porcentajes históricos, fechas, comentarios y bloques `#### Subtareas`** tal como existen, asignando automáticamente identificadores únicos (`PROD-0001`, `PROD-0002`, ...) sin inventar información histórica (los campos vacíos muestran `Pendiente de completar`).
 
+### 2.1 Bloque opcional «Qué estamos haciendo, por área» en `status.md`
+
+De forma opcional, el `status.md` puede incluir una sección `## Qué estamos haciendo, por área` para mostrar en la vista principal de **Status IA** una cuadrícula de tarjetas por área con sus iniciativas y conteos automáticos (`N iniciativas · N activas · N cerradas`). Si un `status.md` no incluye este bloque, la página se muestra exactamente igual que siempre.
+
+Formato (una subsección `### <Área>` por área y una viñeta `- <Iniciativa> · <Estado>` por iniciativa; consulta `ejemplos/plantilla_status.md` para un ejemplo completo):
+
+```markdown
+## Qué estamos haciendo, por área
+
+### Aprendizaje y alfabetización
+- Sumo y Leo — Lectoescritura · Activa
+- Fonema — App de Alfabetización · En desarrollo
+- Evaluación e2e · Pausada
+- Evaluación Adaptativa de Matemática · Cerrada
+```
+
+Estados reconocidos y cómo cuentan en el subtítulo de cada tarjeta:
+
+| Estado | Color del punto | Cuenta como |
+|---|---|---|
+| `Activa` | Azul oscuro (`#2563eb`) | Activa |
+| `En desarrollo` | Turquesa (`#0891b2`) | Activa |
+| `En riesgo` | Naranja (`#f59e0b`) | En riesgo (ni activa ni cerrada) |
+| `Pausada` | Gris medio (`#64748b`) | Pausada (ni activa ni cerrada) |
+| `Cerrada` | Gris claro (`#cbd5e1`) | Cerrada |
+
 ---
 
 ## 3. Claves, desbloqueo de edición y trazabilidad (`quién / cuándo / qué`)

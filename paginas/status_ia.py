@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 import status_ia
-from status_ia import ESTADO_COLOR, StatusIA, pct
+from status_ia import AREA_ESTADO_COLOR, ESTADO_COLOR, StatusIA, pct
 from paginas import subtareas_ui, tema
 from paginas.tema import (
     ACCENT, ACCENT_2, ACCENT_3, TONOS, anillo, avatar, barra, esc, hero, kpi, panel_salud, tag,
@@ -203,6 +203,58 @@ def kpis(status: StatusIA) -> None:
         kpi("Alertas", alertas, "notifications_active", color_alerta,
             sub="<b>requieren atención</b>" if alertas else "<b>todo en orden</b>"),
     ])
+
+
+def _plural_es(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def seccion_areas_html(status: StatusIA) -> str:
+    """HTML de la sección opcional 'Qué estamos haciendo, por área'."""
+    areas = getattr(status, "areas", None) or []
+    if not areas:
+        return ""
+    leyenda = "".join(
+        f'<span class="sx-areas-leg-i">'
+        f'<span class="sx-area-dot" style="--c:{color}"></span>{esc(estado)}'
+        f"</span>"
+        for estado, color in AREA_ESTADO_COLOR.items()
+    )
+    tarjetas = []
+    for area in areas:
+        sub = " · ".join([
+            _plural_es(area.total, "iniciativa", "iniciativas"),
+            _plural_es(area.activas, "activa", "activas"),
+            _plural_es(area.cerradas, "cerrada", "cerradas"),
+        ])
+        chips = "".join(
+            f'<span class="sx-area-chip" title="{esc(ini.estado)}">'
+            f'<span class="sx-area-dot" style="--c:{AREA_ESTADO_COLOR.get(ini.estado, "#94a3b8")}"></span>'
+            f"{esc(ini.nombre)}</span>"
+            for ini in area.iniciativas
+        )
+        tarjetas.append(
+            f'<div class="sx-area-card">'
+            f'<div class="sx-area-t">{esc(area.nombre)}</div>'
+            f'<div class="sx-area-s">{esc(sub)}</div>'
+            f'<div class="sx-area-chips">{chips}</div>'
+            f"</div>"
+        )
+    return (
+        f'<section class="sx-areas-wrap">'
+        f'<div class="sx-areas-hdr">'
+        f'<div class="sx-areas-eyebrow">Qué estamos haciendo, por área</div>'
+        f'<div class="sx-areas-leg">{leyenda}</div>'
+        f"</div>"
+        f'<div class="sx-areas-grid">{"".join(tarjetas)}</div>'
+        f"</section>"
+    )
+
+
+def _areas(status: StatusIA) -> None:
+    html_ = seccion_areas_html(status)
+    if html_:
+        st.html(html_)
 
 
 # ---------- vista ----------
@@ -436,6 +488,7 @@ def render() -> None:
              lado=panel_salud(s.nivel, s.titulo, s.resumen, s.senales))
     devs, est, txt = filtros(status, filtros_slot)
     kpis(status)
+    _areas(status)
     alertas = c["alertas"]
     tab_res, tab_det, tab_cap = st.tabs(
         [
